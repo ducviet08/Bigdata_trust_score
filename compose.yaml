@@ -1,0 +1,27 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+    volumes:
+      - history:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  web:
+    build: .
+    environment:
+      PGPASSWORD: ${DB_PASSWORD}
+    ports: ["127.0.0.1:8501:8501"]
+    volumes:
+      - type: bind
+        source: ${OLIST_DIR:?Set OLIST_DIR}
+        target: /olist
+        read_only: true
+    depends_on:
+      db:
+        condition: service_healthy
+volumes:
+  history:

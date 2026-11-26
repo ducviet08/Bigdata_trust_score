@@ -1,0 +1,6 @@
+*
+!*.py
+!policy.yaml
+!Dockerfile
+!frontend/
+!frontend/**

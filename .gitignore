@@ -1,0 +1,4 @@
+.local-password
+__pycache__/
+.env
+data/

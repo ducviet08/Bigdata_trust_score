@@ -1,0 +1,112 @@
+# Dự thảo thử nghiệm, kế thừa trọng số finance; không phải chuẩn Olist.
+policy_code: olist_historical_analysis
+version: "0.2-local"
+controls:
+  SEC.protection_controls: "Uniform bucket-level access enabled on the source GCS bucket"
+  ACC.policy_alignment: "No public principals in direct source bucket IAM grants"
+domain: ecommerce
+context: historical_analysis
+scoring:
+  missing_score: 0.0
+  stale_score: 0.0
+  error_score: 0.0
+  minimum_coverage: 0.80
+recommendation:
+  suitable_score: 85
+  caution_score: 70
+  enforce_access_block: false
+alerts:
+  score_drop_points: 10
+  coverage_drop_points: 15
+  compare_same_policy_only: true
+dimensions:
+  DQ:
+    name: "Data Quality"
+    weight: 0.30
+    checks:
+      - code: DQ.completeness
+        weight: 0.4
+        allow_not_applicable: false
+      - code: DQ.uniqueness
+        weight: 0.25
+        allow_not_applicable: false
+      - code: DQ.validity
+        weight: 0.35
+        allow_not_applicable: false
+  LIN:
+    name: "Lineage"
+    weight: 0.08
+    checks:
+      - code: LIN.source
+        weight: 0.3
+        allow_not_applicable: false
+      - code: LIN.destination
+        weight: 0.2
+        allow_not_applicable: false
+      - code: LIN.required_transformations
+        weight: 0.5
+        allow_not_applicable: false
+  PRO:
+    name: "Provenance"
+    weight: 0.15
+    checks:
+      - code: PRO.source_identification
+        weight: 0.4
+        allow_not_applicable: false
+      - code: PRO.source_authentication
+        weight: 0.6
+        allow_not_applicable: false
+  FRE:
+    name: "Freshness"
+    weight: 0.05
+    checks:
+      - code: FRE.update_sla
+        weight: 1
+        allow_not_applicable: false
+  SEC:
+    name: "Security"
+    weight: 0.10
+    checks:
+      - code: SEC.protection_controls
+        weight: 0.7
+        allow_not_applicable: false
+      - code: SEC.violation_evidence
+        weight: 0.3
+        allow_not_applicable: false
+  ACC:
+    name: "Access Compliance"
+    weight: 0.10
+    checks:
+      - code: ACC.policy_alignment
+        weight: 1
+        allow_not_applicable: false
+  OWN:
+    name: "Ownership"
+    weight: 0.05
+    checks:
+      - code: OWN.owner
+        weight: 0.5
+        allow_not_applicable: false
+      - code: OWN.steward
+        weight: 0.5
+        allow_not_applicable: false
+  DOC:
+    name: "Documentation"
+    weight: 0.12
+    checks:
+      - code: DOC.table
+        weight: 0.3
+        allow_not_applicable: false
+      - code: DOC.columns
+        weight: 0.4
+        allow_not_applicable: false
+      - code: DOC.business_meaning
+        weight: 0.3
+        allow_not_applicable: false
+  INC:
+    name: "Incident History"
+    weight: 0.05
+    checks:
+      - code: INC.incident_risk
+        weight: 1
+        allow_not_applicable: false
