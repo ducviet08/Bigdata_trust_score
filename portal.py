@@ -4,6 +4,7 @@ import html
 import io
 import json
 import math
+import os
 import re
 import threading
 import uuid
@@ -37,7 +38,11 @@ LOCK = threading.Lock()
 NAMES = {c["code"] for dim in BASE["dimensions"].values() for c in dim["checks"]}
 
 def query(sql, args=(), fetch=True):
-    with closing(psycopg2.connect(host="db", user="postgres", dbname="postgres")) as conn:
+    with closing(psycopg2.connect(
+        host=os.environ.get("PGHOST", "db"),
+        user=os.environ.get("PGUSER", "postgres"),
+        dbname=os.environ.get("PGDATABASE", "postgres"),
+    )) as conn:
         with conn, conn.cursor() as cur:
             cur.execute(sql, args)
             return cur.fetchall() if fetch else None

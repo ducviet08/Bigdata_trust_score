@@ -1,0 +1,23 @@
+name: Verify Data Trust Workspace
+on:
+  pull_request:
+    paths: ['trust_workspace/**', '.github/workflows/trust-workspace.yml']
+  push:
+    paths: ['trust_workspace/**', '.github/workflows/trust-workspace.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate configuration and frontend
+        run: |
+          docker compose -f trust_workspace/compose.yaml config --quiet
+          bash -n trust_workspace/deploy.sh
+          node --check trust_workspace/static/app.js
+      - name: Build and test the worker image
+        run: |
+          docker build -t trust-workspace-check trust_workspace
+          docker run --rm -e TEST_ENGINE=duckdb trust-workspace-check -m unittest discover -v

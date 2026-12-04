@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Data Trust · Không gian đánh giá</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<body><header><a class="brand" href="/">Data Trust<span> / Workspace</span></a><span class="team">Enterprise Data Trust Scoring</span></header>
+<div class="layout"><aside><button type="button" id="new">＋ Phiên bản mới</button><h2>Phiên bản dữ liệu</h2><nav id="versions" aria-label="Phiên bản"></nav></aside>
+<main><div id="notice" role="status" aria-live="polite"></div>
+<section id="upload"><h1>Tiếp nhận dữ liệu</h1><p>Tải CSV, TSV, Parquet, Excel, JSON/JSONL hoặc ZIP của cùng một phiên bản. Hệ thống sẽ kiểm tra dữ liệu và thu thập metadata khi nhận đủ tệp.</p>
+<form id="intake"><label>Tên bộ dữ liệu<input id="title" required maxlength="120" placeholder="Ví dụ: Olist · phân tích doanh thu"></label>
+<label>Link nguồn công khai (tùy chọn)<input type="url" id="sourceUrl" placeholder="https://…"></label>
+<details><summary>Tùy chọn đọc và đối chiếu</summary>
+<label>Tên sheet Excel cần đọc (mỗi dòng một tên, để trống để đọc tất cả)<textarea id="sheets"></textarea></label>
+<label>Trường chứa mảng bản ghi JSON<input id="jsonField"></label>
+<label>Cột khóa đối chiếu nội dung khi chuyển định dạng<input id="comparisonKey"></label></details><label class="drop">Chọn bảng dữ liệu hoặc ZIP<input id="files" type="file" multiple accept=".csv,.tsv,.parquet,.xlsx,.json,.jsonl,.zip" required><small>Tối đa 32 bảng, 192 MiB mỗi tệp. CSV dùng UTF-8 và dấu phẩy.</small></label><ul id="selected"></ul><button id="submitUpload">Tải lên và phân tích</button></form></section>
+<section id="detail" hidden><div class="heading"><div><small id="versionId"></small><h1 id="name"></h1></div><span class="pill" id="state"></span></div><div id="actions"></div>
+<div class="tabs" role="group" aria-label="Nội dung phiên bản"><button data-view="overview">Kết quả</button><button data-view="metadata">Metadata</button><button data-view="evidence">Bằng chứng</button><button data-view="history">Lịch sử</button></div><div id="panel"></div></section>
+</main></div></body></html>
+

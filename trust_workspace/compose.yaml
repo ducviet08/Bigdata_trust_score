@@ -1,0 +1,20 @@
+name: data-trust-workspace
+services:
+  web:
+    build: .
+    image: data-trust-workspace:local
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - state:/state
+    restart: unless-stopped
+  worker:
+    build: .
+    image: data-trust-workspace:local
+    command: ["worker.py"]
+    volumes:
+      - state:/state
+    restart: unless-stopped
+volumes:
+  state:
+

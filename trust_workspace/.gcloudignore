@@ -1,0 +1,7 @@
+*
+!Dockerfile
+!.dockerignore
+!*.py
+!requirements.txt
+!static/
+!static/**

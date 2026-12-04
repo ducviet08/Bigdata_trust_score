@@ -1,5 +1,7 @@
 # Enterprise Data Trust Scoring · Trust Portal
 
+**Bản workspace mới cho cả nhóm:** xem [Data Trust Workspace](trust_workspace/README.md) để chạy luồng upload CSV/ZIP, profiling, bổ sung bằng chứng và chấm điểm theo phiên bản. Các mục dưới đây mô tả portal Spark cũ.
+
 Portal React tiếng Việt và FastAPI dùng Spark để đánh giá tài sản theo chín chiều. Kết quả, chính sách và danh mục tài sản nằm trong PostgreSQL trên máy chạy Docker. Google Cloud Storage và catalog do Dataplex công bố qua BigQuery cung cấp bằng chứng cho bản sao Olist. Dữ liệu nghiệp vụ được gắn chỉ đọc.
 
 ## Khởi động trên máy nhóm

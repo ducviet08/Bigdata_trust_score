@@ -13,4 +13,4 @@ WORKDIR /app
 COPY *.py *.yaml ./
 USER 185
 COPY --from=frontend /ui/static /app/static
-CMD ["python3","-m","uvicorn","portal:app","--host","0.0.0.0","--port","8501"]
+CMD ["sh", "-c", "exec python3 -m uvicorn portal:app --host 0.0.0.0 --port \"${PORT:-8501}\""]
