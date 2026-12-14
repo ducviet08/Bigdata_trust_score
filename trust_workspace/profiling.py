@@ -37,7 +37,7 @@ def valid_name(name, extensions):
             Path(name).suffix.lower() in extensions)
 
 
-def expand(files, folder):
+def expand(files, folder, *, documentation=None):
     outputs = []
     seen = set()
     total = 0
@@ -55,6 +55,8 @@ def expand(files, folder):
                 candidates = [(i.filename, i.file_size, i) for i in archive.infolist()]
             for name, size, member in candidates:
                 if member is not None and valid_name(name, {".md"}):
+                    if documentation is not None:
+                        documentation.append(dict(name=name,archive=source.name))
                     continue
                 total += size
                 if (not valid_name(name, EXTENSIONS) or name.casefold() in seen or

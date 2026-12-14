@@ -139,7 +139,8 @@ def execute(store,id,run_id):
                     if path.stat().st_size!=f["size"]:
                         raise ValueError("Tệp thay đổi so với manifest.")
                     paths.append(path); manifest.append({**f,"sha256":sha(path)})
-                files=expand(paths,expanded)
+                documents=[]
+                files=expand(paths,expanded,documentation=documents)
                 sheets=v.get("sheets",[]); field=v.get("json_field","")
                 prepared=prepare(files,folder/"tables",sheets,field)
                 data=profile(files,folder,prepared=prepared)
@@ -147,8 +148,8 @@ def execute(store,id,run_id):
                 evidence={r["name"]:r for r in data["source_verification"]["files"]}
                 for table in data["tables"]:
                     table["source_evidence"]=evidence.get(table["name"],{})
-                data.update(manifest=manifest,version=id,run=run_id,observed_at=time.time(),
-                            storage_controls=store.observed_controls())
+                data.update(manifest=manifest,documentation_files=documents,version=id,run=run_id,observed_at=time.time(),
+                            storage_controls=store.observed_controls(),storage_backend="gcs" if store.cloud else "local")
         else:
             form=store.read_json(job["form"])
             data=evaluate(store.read_json(job["profile"]),form)
@@ -188,7 +189,11 @@ def compare(prior,current):
         form=data["evidence"]
         tables={name:{k:value for k,value in cfg.items() if k!="expected_sha"}
                 for name,cfg in form["tables"].items()}
-        return data["model"],form["purpose"],form["freshness"],tables
+        automatic_rules=tuple((key,rule["label"],rule["scope"])
+                              for key,dimension in data.get("automatic",{}).get("dimensions",{}).items()
+                              for rule in dimension["rules"] if not rule["na"])
+        return (data["model"],form["purpose"],form["freshness"],tables,form.get("domain",""),
+                form.get("manual_weights"),sorted(automatic_rules))
     comparable=policy(prior)==policy(current)
     a,b=prior["dataset"],current["dataset"]
     delta=round(b["score"]-a["score"],2) if comparable and None not in (a["score"],b["score"]) else None

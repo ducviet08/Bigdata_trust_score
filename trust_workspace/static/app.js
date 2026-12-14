@@ -1,8 +1,6 @@
 "use strict";
 const $=id=>document.getElementById(id);
 const states={uploading:"Đang tiếp nhận",queued:"Đợi worker",running:"Đang xử lý",ready:"Sẵn sàng",failed:"Lần chạy lỗi"};
-const modes={blocked:"Chưa đạt",provisional:"Tạm tính",assessed:"Đã đánh giá"};
-const attests={owner_review:"Trách nhiệm của owner còn hiệu lực",source_verified:"Đã xác minh đơn vị phát hành",upstream:"Đã kiểm chứng lineage trước khi upload",security:"Các kiểm soát bảo mật đã đối chiếu",access:"Quyền thực tế phù hợp ma trận quyền",docs:"Tài liệu khớp schema hiện tại",incident_log:"Nhật ký sự cố đầy đủ trong 90 ngày"};
 let v=null,profile=null,result=null,view="overview",timer=null,selection=0;
 function node(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}
 function note(s=""){$("notice").textContent=s}
@@ -25,7 +23,7 @@ async function openVersion(id,tab){clearTimeout(timer);const epoch=++selection;
  const justProfiled=v?.id===id && ["queued","running"].includes(v.state) && next.state==="ready" && next.job?.kind==="profile";
  const [p,r]=await Promise.all([next.profile?api(path(id)+"/results/profile"):null,next.latest?api(path(id)+"/results/latest"):null]);
  if(epoch!==selection)return;
- v=next;profile=p;result=r;view=justProfiled?"evidence":tab||(p&&!r?"evidence":"overview");$("upload").hidden=true;$("detail").hidden=false;
+ v=next;profile=p;result=r;view=justProfiled?"evidence":tab||(p&&(r?.dataset.score==null||r.model!==p.scoring_model)?"evidence":"overview");$("upload").hidden=true;$("detail").hidden=false;
  $("name").textContent=v.title;$("versionId").textContent="Phiên bản "+v.id.slice(0,12);$("state").textContent=states[v.state];
  note(v.error||"");$("actions").replaceChildren();
  if(v.state==="uploading"){$("actions").append(act("Tiếp tục nộp tệp",()=>resumeUpload()),act("Đã tải đủ · bắt đầu phân tích",()=>run("profile")))}
@@ -37,8 +35,9 @@ function draw(){const panel=$("panel");panel.replaceChildren();document.querySel
  if(!profile){panel.append(node("p",v.state==="uploading"?"Chờ hoàn tất upload.":"Metadata xuất hiện sau khi worker hoàn tất profiling."));return}
  if(view==="metadata"){renderProfile(panel,profile);return}
  if(view==="evidence"){formView(panel);return}
- if(result){if(result.profile!==v.profile)panel.append(node("p","Điểm này thuộc lần profiling trước. Mở Bằng chứng để chấm lại.","warn"));renderScores(panel,result)}
- else panel.append(node("p","Metadata đã sẵn sàng. Xác nhận bằng chứng để tính điểm."),act("Mở biểu mẫu",()=>{view="evidence";draw()}))
+ if(v.job?.kind==="score"&&["queued","running"].includes(v.state)){panel.append(node("p","Đang tính điểm từ trọng số và đánh giá đã lưu."));return}
+ if(result){if(result.profile!==v.profile||result.model!==profile.scoring_model)panel.append(node("p","Kết quả này được chấm bằng profile hoặc mô hình trước đó. Mở Đánh giá để chấm lại.","warn"));renderScores(panel,result)}
+ else panel.append(act("Nhập trọng số và đánh giá",()=>{view="evidence";draw()}))
 }
 function renderProfile(panel,p){
  const s=p.source_verification;
@@ -51,41 +50,170 @@ function renderProfile(panel,p){
  panel.append(node("h2","Bảng dữ liệu"),node("p",p.tables.length+" bảng · Engine "+p.engine+" · "+when(p.observed_at)));
  for(const t of p.tables){const d=details(t.name+" · "+fmt(t.rows)+" dòng");d.append(node("p",fmt(t.duplicate_rows)+" dòng trùng toàn bộ · SHA-256"),node("code",t.sha256),gridTable(["Cột","Kiểu gợi ý","Thiếu","Phân biệt"],t.columns.map(c=>[c.name,c.suggested_type,fmt(c.missing),fmt(c.unique)])));
  if(t.refs.length)d.append(gridTable(["Khóa ngoại","Bảng cha","Khớp / áp dụng"],t.refs.map(x=>[x.column,x.parent,fmt(x.passed)+" / "+fmt(x.total)])));panel.append(d)}}
-function dimensions(parent,d){for(const x of Object.values(d.dimensions)){const e=details(x.label+" · "+fmt(x.score)+" điểm");e.append(gridTable(["Kiểm tra","Phạm vi","Điểm","Bằng chứng"],x.rules.map(r=>[r.label,r.scope,r.na?"Không áp dụng":fmt(r.score),[r.verification,r.detail].filter(Boolean).join(" · ")||"—"])));parent.append(e)}}
-function renderScores(panel,r){const m=node("div",undefined,"metrics");for(const [s,x] of [["Điểm bộ dữ liệu",fmt(r.dataset.score)],["Độ bao phủ",fmt(r.dataset.coverage)+"%"],["Trạng thái",modes[r.status]]]){const b=node("div",undefined,"metric");b.append(node("small",s),node("strong",x));m.append(b)}panel.append(m);
- if(r.dataset.verified_coverage!=null)panel.append(node("p","Riêng bằng chứng đã kiểm tra tự động: "+fmt(r.dataset.verified_score)+" điểm · bao phủ "+fmt(r.dataset.verified_coverage)+"%."));
+function dimensions(parent,d,weights){for(const [key,x] of Object.entries(d.dimensions)){if(!x.rules.length)continue;
+ const e=details(x.label+" · "+scoreLabel(x.score));
+ const headers=["Nhãn metadata","Phạm vi","Điểm","Bằng chứng"];
+ const active=x.rules.reduce((sum,r)=>sum+(r.na?0:r.weight),0);
+ if(weights)headers.splice(2,0,"Trọng số trên điểm uy tín");
+ const rows=x.rules.map(r=>{
+  const row=[r.label,r.scope,r.na?"Không áp dụng":scoreLabel(r.score),[r.verification,r.detail].filter(Boolean).join(" · ")||"—"];
+  if(weights)row.splice(2,0,r.na?"—":fmt(weights[key]*r.weight/active)+"%");
+  return row
+ });
+ e.append(gridTable(headers,rows));parent.append(e)}}
+const scoreLabel=score=>score==null?"Chưa đủ dữ liệu":fmt(score)+" / 100";
+function metricsRow(parent,values){
+ const row=node("div",undefined,"metrics");
+ for(const [label,value] of values){const metric=node("div",undefined,"metric");metric.append(node("small",label),node("strong",value));row.append(metric)}
+ parent.append(row)
+}
+function renderAutomatic(panel,p,preset){
+ if(!p.automatic)return;
+ const section=card("Điểm tự động từ metadata");
+ const score=preset.preview;
+ metricsRow(section,[["Điểm tự động · chiếm "+preset.automatic_share+"%",scoreLabel(score.score)],["Độ bao phủ tự động",fmt(score.coverage)+"%"]]);
+ section.append(node("p","Chất lượng, Tài liệu, Nguồn gốc và Lineage được chấm từ metadata sau khi profiling."));
+ dimensions(section,p.automatic,preset.weights);panel.append(section)
+}
+function renderScores(panel,r){
+ const metrics=[];
+ if(r.dataset.score!=null)metrics.push(["Điểm uy tín · 100%",scoreLabel(r.dataset.score)]);
+ metrics.push(["Độ bao phủ",fmt(r.dataset.coverage)+"%"]);
+ metricsRow(panel,metrics);
+ if(r.automatic){
+  const autoShare=r.weighting?.automatic_share??50,manualShare=r.weighting?.manual_share??50;
+  if(r.weighting?.domain)panel.append(node("p","Lĩnh vực · "+r.weighting.label));
+  metricsRow(panel,[["Điểm tự động · "+autoShare+"%",scoreLabel(r.automatic.score)],["Điểm người dùng · "+manualShare+"%",scoreLabel(r.manual.score)]]);
+  panel.append(node("p","Độ bao phủ tự động "+fmt(r.automatic.coverage)+"% · Độ bao phủ người dùng "+fmt(r.manual.coverage)+"%."));
+  if(r.dataset.score==null)panel.append(node("p","Điểm uy tín sẽ xuất hiện khi có đủ kết quả tự động áp dụng và điểm cho mọi tiêu chí có trọng số lớn hơn 0."));
+ }else{
+  panel.append(node("p","Kết quả lịch sử · mô hình "+r.model));
+  if(r.dataset.verified_coverage!=null)panel.append(node("p","Kiểm tra tự động "+fmt(r.dataset.verified_score)+" điểm · bao phủ "+fmt(r.dataset.verified_coverage)+"%."));
+ }
  if(r.blockers.length)panel.append(node("p",r.blockers.join(" "),"warn"));
- if(r.status==="provisional")panel.append(node("p","Điểm chỉ tổng hợp phần có bằng chứng. Xem độ bao phủ trước khi dùng kết quả."));
  if(r.comparison){const x=r.comparison;panel.append(node("p",x.comparable?
    "So với lần trước: điểm "+fmt(x.delta)+" · thay đổi độ bao phủ "+fmt(x.coverage_delta)+" điểm %.":
    "Chính sách hoặc phạm vi đã đổi; hai lần đánh giá có cấu hình khác nhau.",x.alert?"warn":""))}
- const sc=card("Điểm theo bảng");for(const [name,d] of Object.entries(r.tables)){const e=details(name+" · "+fmt(d.score)+" điểm · bao phủ "+fmt(d.coverage)+"%");dimensions(e,d);sc.append(e)}panel.append(sc);
- const c=card("Giải thích 9 tiêu chí");dimensions(c,r.dataset);panel.append(c);
+ const sc=card(r.automatic?"Kiểm tra tự động theo bảng":"Điểm theo bảng");for(const [name,d] of Object.entries(r.tables)){const e=details(name+" · "+scoreLabel(d.score)+" · bao phủ "+fmt(d.coverage)+"%");dimensions(e,d);sc.append(e)}panel.append(sc);
+ if(r.automatic){
+  const preset=r.weighting?.criteria;
+  const auto=card("Chi tiết kiểm tra tự động");dimensions(auto,r.automatic,preset);panel.append(auto);
+  const manual=card("Điểm người dùng theo tiêu chí");
+  if(preset)dimensions(manual,r.manual,preset);
+  else manual.append(gridTable(["Tiêu chí","Trọng số trong phần người dùng","Điểm người dùng"],
+   Object.values(r.manual.dimensions).map(d=>[d.label,fmt(d.weight)+"%",d.weight===0?"Không áp dụng":scoreLabel(d.score)])));
+  panel.append(manual);
+ }else{const c=card("Giải thích 9 tiêu chí");dimensions(c,r.dataset);panel.append(c)}
  panel.append(act("Tải kết quả JSON",()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(r,null,2)],{type:"application/json"}));const a=node("a");a.href=url;a.download="trust-"+r.run+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),5000)}))}
-function formView(panel){const old=result?.evidence||{},f=node("form"),fields={},atts={},configs={};
- const basics=card("Thông tin chung");for(const [k,s] of Object.entries({purpose:"Mục đích sử dụng",source:"Nguồn phát hành / URL",snapshot:"Phiên bản nguồn",owner:"Chủ sở hữu",contact:"Kênh liên hệ"})){fields[k]=inp(old[k]??(k==="source"?profile.source_verification?.url:k==="snapshot"?String(profile.source_verification?.metadata?.version??""):""));basics.append(label(s,fields[k]))}f.append(basics);
- const policies=card("Quy tắc từng bảng");policies.append(node("p","Xác nhận các gợi ý bên dưới. Trường bỏ trống được ghi là chưa đánh giá."));
- for(const t of profile.tables){const d=details(t.name),cfg=old.tables?.[t.name]||{},cols=t.columns.map(x=>x.name);
- const key=pick([["","Chưa xác định"],...(t.key_columns.length?[["@olist",t.key_columns.join(" + ")+" (gợi ý Olist)"]]:[]),...cols.map(x=>[x,x])],cfg.key??(t.key_columns.length?"@olist":""));
- const weight=inp(cfg.weight??1,"number");weight.min="0.01";weight.max="100";weight.step="any";const hash=inp(cfg.expected_sha);hash.maxLength=64;
- d.append(label("Khóa chính",key),label("Trọng số bảng cho mục đích này",weight),label("SHA-256 trong manifest tham chiếu",hash),node("b","Cột bắt buộc"));
- const checks=node("div",undefined,"checks"),required={};for(const col of cols){const cb=inp("","checkbox");cb.checked=(cfg.required||t.key_columns).includes(col);required[col]=cb;checks.append(label(col,cb))}d.append(checks);
- const fk=inp("","checkbox"),valid=inp("","checkbox");fk.checked=cfg.check_refs??!!t.refs.length;valid.checked=cfg.check_validity??!!t.validity.length;
- if(t.refs.length)d.append(label("Áp dụng quan hệ khóa ngoại đã phát hiện",fk));if(t.validity.length)d.append(label("Áp dụng quy tắc miền Olist",valid));
- configs[t.name]=()=>({key:key.value,weight:Number(weight.value),expected_sha:hash.value.trim(),required:Object.keys(required).filter(k=>required[k].checked),check_refs:fk.checked,check_validity:valid.checked});policies.append(d)}f.append(policies);
- const ev=card("Bằng chứng quản trị");ev.append(node("p","Đánh dấu đạt hoặc vi phạm khi có tham chiếu. Các khai báo này được lưu cùng lần chấm."));
- for(const [k,s] of Object.entries(attests)){const d=details(s),a=old[k]||{},state=pick([["unknown","Chưa có bằng chứng"],["pass","Đạt"],["fail","Vi phạm"]],a.state||"unknown"),ref=inp(a.ref);
- d.append(label("Kết luận",state),label("Tham chiếu bằng chứng",ref));ev.append(d);atts[k]=()=>({state:state.value,ref:ref.value})}f.append(ev);
- const schedule=details("Độ mới và nhật ký sự cố");fields.freshness=pick([["unknown","Chưa xác định"],["static","Snapshot tĩnh"],["periodic","Định kỳ"]],old.freshness||"unknown");schedule.append(label("Chế độ cập nhật",fields.freshness));
- for(const [k,s] of Object.entries({fresh_due:"Số kỳ đến hạn",fresh_ontime:"Số kỳ đúng hạn",minor:"Sự cố nhẹ",open_minor:"Số nhẹ còn mở",medium:"Sự cố vừa",open_medium:"Số vừa còn mở",severe:"Sự cố nghiêm trọng",open_severe:"Số nghiêm trọng còn mở"})){fields[k]=inp(old[k]??0,"number");fields[k].min=0;schedule.append(label(s,fields[k]))}f.append(schedule);
- const submit=node("button","Xác nhận và chấm điểm");submit.disabled=["running","queued"].includes(v.state);f.append(submit);f.onsubmit=async e=>{e.preventDefault();submit.disabled=true;try{const form={tables:{}};for(const [k,x] of Object.entries(fields))form[k]=x.type==="number"?Number(x.value):x.value;for(const [k,get] of Object.entries(atts))form[k]=get();for(const [k,get] of Object.entries(configs))form.tables[k]=get();await run("score",form)}catch(err){showError(err)}finally{submit.disabled=false}};panel.append(f)
+const ratingGuides={
+ freshness:"Đánh giá kỳ cập nhật hoặc mức phù hợp của snapshot với mục đích sử dụng.",
+ security:"Đánh giá các biện pháp bảo vệ dữ liệu, gồm lưu trữ và xử lý dữ liệu nhạy cảm nếu có.",
+ access:"Đối chiếu quyền sử dụng và chia sẻ với chính sách hoặc giấy phép áp dụng.",
+ ownership:"Đánh giá trách nhiệm và khả năng liên hệ với chủ sở hữu dữ liệu.",
+ incidents:"Đánh giá dựa trên nhật ký sự cố và tình trạng khắc phục."
+};
+function ratingContext(p){
+ const source=p.source_verification,meta=source?.metadata||{},controls=p.storage_controls||{};
+ const dates=p.tables.flatMap(t=>t.columns.filter(c=>c.observed_min!=null)
+  .map(c=>t.name+" / "+c.name+" ("+c.observed_min+" → "+c.observed_max+")"));
+ const incidentTables=p.tables.map(t=>t.name).filter(name=>/(^|[ _.\-])(incidents?|su_co|sự cố)(?=$|[ _.\-])/i.test(name));
+ const owner=[meta.ownerName,meta.ownerRef].filter(Boolean).join(" · ");
+ const observed=value=>value==null?"Chưa quan sát được":value?"Có":"Không";
+ return {
+  freshness:{last_updated:meta.lastUpdated?"Nguồn cập nhật "+meta.lastUpdated:"Chưa ghi nhận ngày cập nhật nguồn.",
+   date_range:dates.join(" · ")||"Chưa ghi nhận khoảng ngày trong dữ liệu."},
+  security:{uniform_access:"GCS bật uniform access · "+observed(controls.uniform_access)},
+  access:{bucket_iam:"IAM trực tiếp không cấp quyền công khai · "+observed(controls.no_public_binding),
+   license:"Giấy phép · "+(meta.licenseName||"Chưa ghi nhận")},
+  ownership:{publisher:owner?"Đơn vị phát hành từ nguồn · "+owner:"Chưa ghi nhận đơn vị phát hành từ nguồn."},
+  incidents:{incident_tables:incidentTables.length?"Bảng có tên liên quan đến sự cố · "+incidentTables.join(", "):"Metadata chưa ghi nhận bảng có tên liên quan đến sự cố."}
+ }
+}
+function formView(panel){
+ const old=result?.evidence||{},f=node("form"),fields={},configs={},labelRatings={};
+ const domains=profile.domains||{};
+ const domainOrder=["healthcare","finance","public_data","research","commerce","iot"];
+ const domainOptions=domainOrder.filter(key=>domains[key]).map(key=>[key,domains[key].label]);
+ const domainCard=card("Lĩnh vực đánh giá"),presetTable=node("div");
+ const domainSelect=pick([["","Chọn một lĩnh vực"],...domainOptions,["none","None"]],
+  result?(old.domain||"none"):"");
+ domainSelect.id="domainChoice";domainSelect.name="domain";domainSelect.required=true;
+ domainSelect.options[0].disabled=true;domainSelect.options[0].hidden=true;
+ domainSelect.addEventListener("change",applyDomain);
+ domainCard.append(label("Lĩnh vực",domainSelect),presetTable);
+ const basics=card("Thông tin chung");for(const [k,s] of Object.entries({purpose:"Mục đích sử dụng",owner:"Chủ sở hữu",contact:"Kênh liên hệ"})){fields[k]=inp(old[k]??"");basics.append(label(s,fields[k]))}f.append(basics);
+ const policies=details("Xác nhận khóa chính để áp dụng điều kiện chặn");
+ policies.append(node("p","Nếu khóa đã xác nhận có giá trị thiếu hoặc trùng, kết quả được đánh dấu bị chặn. Điểm tự động dùng các quy tắc có sẵn trong metadata."));
+ for(const t of profile.tables){
+  const cfg=old.tables?.[t.name]||{},cols=t.columns.map(c=>c.name);
+  const key=pick([["","Chưa xác nhận"],...(t.key_columns.length?[["@olist",t.key_columns.join(" + ")+" (gợi ý Olist)"]]:[]),...cols.map(col=>[col,col])],cfg.key??"");
+  configs[t.name]=()=>({key:key.value});policies.append(label(t.name,key))
+ }f.append(policies);
+ const ev=card("Điểm người dùng theo metadata"),context=ratingContext(profile);
+ const manualShare=node("p"),automaticPanel=node("div");
+ ev.append(node("p","Nhập điểm từ 0 đến 100 cho từng nhãn metadata. Các nhãn trong cùng tiêu chí có trọng số bằng nhau."),manualShare);
+ for(const [key,dimension] of Object.entries(profile.manual_criteria)){
+  const box=details(dimension.label);box.open=true;
+  const metadata=node("div");labelRatings[key]={};
+  for(const [name,title] of Object.entries(profile.metadata_labels?.[key]||{})){
+   const value=savedLabelScore(old,key,name);
+   const entry=inp(value,"number");entry.min="0";entry.max="100";entry.step="any";
+   const labelWeight=node("small");
+   const evidence=node("p",context[key][name]);
+   if(name==="owner_contact"){
+    const updateOwner=()=>{evidence.textContent=[fields.owner.value,fields.contact.value].filter(Boolean).join(" · ")||"Chưa khai báo chủ sở hữu hoặc kênh liên hệ."};
+    fields.owner.addEventListener("input",updateOwner);fields.contact.addEventListener("input",updateOwner);updateOwner()
+   }
+   metadata.append(label(title+" (0–100)",entry),labelWeight,evidence);
+   labelRatings[key][name]={entry,labelWeight}
+  }
+  box.append(metadata,node("p",ratingGuides[key]));ev.append(box)
+ }
+ function applyDomain(){
+  const selectedDomain=domainSelect.value;
+  const preset=selectedDomain==="none"?profile.default_domain:domains[selectedDomain];
+  ev.hidden=!preset;
+  presetTable.replaceChildren();automaticPanel.replaceChildren();
+  for(const [key,entries] of Object.entries(labelRatings)){
+   const labels=Object.values(entries);
+   for(const {entry,labelWeight} of labels){
+    entry.disabled=!preset;
+    if(preset)labelWeight.textContent=fmt(preset.weights[key]/labels.length)+"% điểm uy tín"
+   }
+  }
+  if(!preset)return;
+  manualShare.textContent="Phần người dùng chiếm "+(100-preset.automatic_share)+"% điểm uy tín.";
+  const detail=details("Bộ trọng số "+preset.label);detail.open=true;
+  detail.append(gridTable(["Tiêu chí","Trọng số trên điểm uy tín"],
+   Object.entries(profile.criterion_labels).map(([key,name])=>[name,preset.weights[key]+"%"])));
+  presetTable.append(detail);
+  renderAutomatic(automaticPanel,profile,preset)
+ }
+ f.prepend(domainCard,ev);
+ const submit=node("button","Lưu đánh giá và tính điểm");submit.disabled=["running","queued"].includes(v.state);f.append(submit);
+ f.onsubmit=async e=>{e.preventDefault();
+  submit.disabled=true;
+  try{
+   const form={...old,domain:domainSelect.value==="none"?"":domainSelect.value,tables:{},ratings:{},manual_weights:{},label_ratings:{}};
+   for(const [key,input] of Object.entries(fields))form[key]=input.value;
+   for(const [key,labels] of Object.entries(labelRatings)){
+    form.label_ratings[key]={};
+    for(const [name,{entry}] of Object.entries(labels))if(entry.value!=="")form.label_ratings[key][name]=entry.valueAsNumber
+   }
+   for(const [key,get] of Object.entries(configs))form.tables[key]=get();
+   await run("score",form)
+  }catch(err){showError(err)}finally{submit.disabled=false}
+ };panel.append(f,automaticPanel);applyDomain()
+}
+function savedLabelScore(evidence,key,name){
+ return evidence.label_ratings?evidence.label_ratings[key]?.[name]??"":evidence.ratings?.[key]??""
 }
 async function run(kind,form){await api(path(v.id)+"/runs/"+kind,"POST",{request_id:rid(),form,profile:v.profile});await openVersion(v.id,kind==="score"?"overview":"metadata")}
 async function transfer(version,files){for(let i=0;i<version.files.length;i++){const m=version.files[i],target=await api(path(version.id)+"/files/"+i+"/session","POST",{});if(target.complete)continue;
  const f=files.find(x=>x.name===m.name&&x.size===m.size);if(!f)throw Error("Thiếu tệp trong manifest: "+m.name);
  note("Đang tải "+f.name+" ("+(i+1)+"/"+version.files.length+")");const headers={"Content-Type":"application/octet-stream"};if(!target.direct)headers["X-Trust-Client"]="workspace";
  const r=await fetch(target.url,{method:"PUT",headers,body:f,credentials:target.direct?"omit":"same-origin"});if(!r.ok)throw Error("Tải tệp lỗi: "+f.name+" (HTTP "+r.status+")")}
- await api(path(version.id)+"/runs/profile","POST",{request_id:rid()});await openVersion(version.id,"metadata")}
+ await api(path(version.id)+"/runs/profile","POST",{request_id:rid()});await openVersion(version.id,"evidence")}
 function resumeUpload(){const input=inp("","file");input.multiple=true;input.accept=".csv,.tsv,.parquet,.xlsx,.json,.jsonl,.zip";const version=v;input.onchange=()=>transfer(version,Array.from(input.files)).catch(showError);input.click()}
 $("intake").onsubmit=async e=>{e.preventDefault();$("submitUpload").disabled=true;let created;try{const files=Array.from($("files").files);
  created=await api("/api/versions","POST",{title:$("title").value,source_url:$("sourceUrl").value.trim(),sheets:$("sheets").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),json_field:$("jsonField").value.trim(),comparison_key:$("comparisonKey").value.trim(),files:files.map(f=>({name:f.name,size:f.size}))});await transfer(created,files)}catch(err){if(created)await openVersion(created.id);showError(err)}finally{$("submitUpload").disabled=false}};
