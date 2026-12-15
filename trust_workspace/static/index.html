@@ -1,16 +1,154 @@
 <!doctype html>
-<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Data Trust · Không gian đánh giá</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
-<body><header><a class="brand" href="/">Data Trust<span> / Workspace</span></a><span class="team">Enterprise Data Trust Scoring</span></header>
-<div class="layout"><aside><button type="button" id="new">＋ Phiên bản mới</button><h2>Phiên bản dữ liệu</h2><nav id="versions" aria-label="Phiên bản"></nav></aside>
-<main><div id="notice" role="status" aria-live="polite"></div>
-<section id="upload"><h1>Tiếp nhận dữ liệu</h1><p>Tải CSV, TSV, Parquet, Excel, JSON/JSONL hoặc ZIP của cùng một phiên bản. Hệ thống sẽ kiểm tra dữ liệu và thu thập metadata khi nhận đủ tệp.</p>
-<form id="intake"><label>Tên bộ dữ liệu<input id="title" required maxlength="120" placeholder="Ví dụ: Olist · phân tích doanh thu"></label>
-<label>Link nguồn công khai (tùy chọn)<input type="url" id="sourceUrl" placeholder="https://…"></label>
-<details><summary>Tùy chọn đọc và đối chiếu</summary>
-<label>Tên sheet Excel cần đọc (mỗi dòng một tên, để trống để đọc tất cả)<textarea id="sheets"></textarea></label>
-<label>Trường chứa mảng bản ghi JSON<input id="jsonField"></label>
-<label>Cột khóa đối chiếu nội dung khi chuyển định dạng<input id="comparisonKey"></label></details><label class="drop">Chọn bảng dữ liệu hoặc ZIP<input id="files" type="file" multiple accept=".csv,.tsv,.parquet,.xlsx,.json,.jsonl,.zip" required><small>Tối đa 32 bảng, 192 MiB mỗi tệp. CSV dùng UTF-8 và dấu phẩy.</small></label><ul id="selected"></ul><button id="submitUpload">Tải lên và phân tích</button></form></section>
-<section id="detail" hidden><div class="heading"><div><small id="versionId"></small><h1 id="name"></h1></div><span class="pill" id="state"></span></div><div id="actions"></div>
-<div class="tabs" role="group" aria-label="Nội dung phiên bản"><button data-view="overview">Kết quả</button><button data-view="metadata">Metadata</button><button data-view="evidence">Đánh giá</button><button data-view="history">Lịch sử</button></div><div id="panel"></div></section>
-</main></div></body></html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Data Trust · Không gian đánh giá</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          <path d="m9 12 2 2 4-4"/>
+        </svg>
+      </span>
+      <span class="brand-text">Data Trust<span class="brand-sub"> / Workspace</span></span>
+    </a>
+    <div class="topbar-meta">
+      <span class="team-badge">Enterprise Data Trust Scoring</span>
+    </div>
+  </header>
 
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-top">
+        <button type="button" id="new" class="btn-new">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="12" y1="5" x2="12" y2="19"/>
+            <line x1="5" y1="12" x2="19" y2="12"/>
+          </svg>
+          <span>Phiên bản mới</span>
+        </button>
+        <div class="sidebar-heading">
+          <h2>Phiên bản dữ liệu</h2>
+          <span id="versionCount" class="count-badge" hidden>0</span>
+        </div>
+        <div class="search-box">
+          <svg class="search-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"/>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+          <input id="versionSearch" type="search" placeholder="Tìm phiên bản..." aria-label="Tìm phiên bản">
+        </div>
+      </div>
+      <nav id="versions" aria-label="Phiên bản"></nav>
+    </aside>
+
+    <main class="main-content">
+      <div id="notice" role="status" aria-live="polite"></div>
+
+      <section id="upload" class="intake-section">
+        <div class="page-hero">
+          <span class="eyebrow">Tiếp nhận &amp; Kiểm định</span>
+          <h1>Tiếp nhận dữ liệu</h1>
+          <p class="lead">Tải CSV, TSV, Parquet, Excel, JSON/JSONL hoặc ZIP của cùng một phiên bản. Hệ thống sẽ kiểm tra dữ liệu và thu thập metadata khi nhận đủ tệp.</p>
+        </div>
+
+        <form id="intake" class="intake-card">
+          <div class="form-grid">
+            <label class="field">
+              <span class="field-label">Tên bộ dữ liệu <span class="req">*</span></span>
+              <input id="title" required maxlength="120" placeholder="Ví dụ: Olist · phân tích doanh thu">
+            </label>
+            <label class="field">
+              <span class="field-label">Link nguồn công khai <span class="opt">(tùy chọn)</span></span>
+              <input type="url" id="sourceUrl" placeholder="https://…">
+            </label>
+          </div>
+
+          <details class="advanced-options">
+            <summary>
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3"/>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+              </svg>
+              <span>Tùy chọn đọc và đối chiếu</span>
+            </summary>
+            <div class="advanced-body">
+              <label class="field">
+                <span class="field-label">Tên sheet Excel cần đọc <span class="opt">(mỗi dòng một tên, để trống để đọc tất cả)</span></span>
+                <textarea id="sheets" rows="3" placeholder="Sheet1&#10;Orders"></textarea>
+              </label>
+              <div class="form-grid">
+                <label class="field">
+                  <span class="field-label">Trường chứa mảng bản ghi JSON</span>
+                  <input id="jsonField" placeholder="Ví dụ: data.records">
+                </label>
+                <label class="field">
+                  <span class="field-label">Cột khóa đối chiếu nội dung khi chuyển định dạng</span>
+                  <input id="comparisonKey" placeholder="Ví dụ: order_id">
+                </label>
+              </div>
+            </div>
+          </details>
+
+          <label class="drop" id="dropzone">
+            <input id="files" type="file" multiple accept=".csv,.tsv,.parquet,.xlsx,.json,.jsonl,.zip" required>
+            <div class="drop-content">
+              <div class="drop-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                  <polyline points="17 8 12 3 7 8"/>
+                  <line x1="12" y1="3" x2="12" y2="15"/>
+                </svg>
+              </div>
+              <div class="drop-title">Kéo thả hoặc chọn bảng dữ liệu / tệp ZIP</div>
+              <small class="drop-hint">Hỗ trợ CSV, TSV, Parquet, Excel, JSON/JSONL, ZIP · Tối đa 32 bảng, 192 MiB mỗi tệp. CSV dùng UTF-8 và dấu phẩy.</small>
+            </div>
+          </label>
+
+          <ul id="selected" class="file-list"></ul>
+
+          <div class="form-actions">
+            <button id="submitUpload" class="btn-primary">
+              <span>Tải lên và phân tích</span>
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="5" y1="12" x2="19" y2="12"/>
+                <polyline points="12 5 19 12 12 19"/>
+              </svg>
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section id="detail" hidden>
+        <div class="detail-header">
+          <div class="heading">
+            <div class="heading-title">
+              <div class="meta-line">
+                <small id="versionId"></small>
+                <span class="pill" id="state"></span>
+              </div>
+              <h1 id="name"></h1>
+            </div>
+            <div id="actions" class="header-actions"></div>
+          </div>
+
+          <div class="tabs" role="group" aria-label="Nội dung phiên bản">
+            <button data-view="overview">Kết quả</button>
+            <button data-view="metadata">Metadata</button>
+            <button data-view="evidence">Đánh giá</button>
+            <button data-view="history">Lịch sử</button>
+          </div>
+        </div>
+
+        <div id="panel"></div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
