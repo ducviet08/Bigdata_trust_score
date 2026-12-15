@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 import tornado.httpserver
 import tornado.web
 
+from model import preview
 from profiling import MAX_FILE
 from storage import Store
 from workflow import Conflict, create, item, queue, raw
@@ -167,7 +168,11 @@ class Result(Handler):
             key=next((r["key"] for r in v["history"] if r["id"]==kind),None)
         if not key:
             raise tornado.web.HTTPError(404)
-        self.finish(await self.call(self.store.read_json,key))
+        data=await self.call(self.store.read_json,key)
+        if "engine" in data and "manifest" in data:
+            data.setdefault("storage_backend","gcs" if self.store.cloud else "local")
+            data.update(preview(data))
+        self.finish(data)
 
 
 def application(store):

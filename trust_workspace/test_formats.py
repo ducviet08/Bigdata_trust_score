@@ -39,7 +39,12 @@ class FormatTests(unittest.TestCase):
         p=store.read_json(store.get(v["id"])["profile"])
         self.assertEqual([t["rows"] for t in p["tables"]],[1,2,1])
         self.assertEqual(p["source_verification"]["state"],"no_source")
-        self.assertEqual(len(evaluate(p,{})["tables"]),3)
+        self.assertEqual(p["documentation_files"],[{"name":"README.md","archive":"all.zip"}])
+        result=evaluate(p,{})
+        self.assertEqual(len(result["tables"]),3)
+        self.assertEqual(result["automatic"]["dimensions"]["documentation"]["score"],100)
+        p["documentation_files"]=[]
+        self.assertEqual(evaluate(p,{})["automatic"]["dimensions"]["documentation"]["score"],50)
 
     def test_direct_reference_and_equivalence(self):
         t=self.root/"orders.tsv";t.write_text("id\tcode\n2\t002\n1\t001\n")

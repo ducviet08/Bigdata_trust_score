@@ -1,15 +1,38 @@
-"""Versioned rule model. Missing evidence affects coverage; measured failures affect score."""
+"""Versioned model for automatic checks and user ratings."""
 import math
 import re
+from collections import Counter
 
-VERSION = "1.1"
+VERSION = "7.0"
 WEIGHTS = {"quality":30,"lineage":10,"provenance":10,"freshness":10,"security":10,
            "access":10,"ownership":5,"documentation":5,"incidents":10}
 LABELS = dict(zip(WEIGHTS, ["Chất lượng","Lineage","Nguồn gốc","Độ mới","Bảo mật",
                             "Tuân thủ truy cập","Chủ sở hữu","Tài liệu","Lịch sử sự cố"]))
+AUTOMATIC = ("quality","documentation","provenance","lineage")
+MANUAL = tuple(key for key in WEIGHTS if key not in AUTOMATIC)
+METADATA_LABELS = {
+    "freshness":{"last_updated":"Thời điểm cập nhật của nguồn","date_range":"Khoảng ngày trong dữ liệu"},
+    "security":{"uniform_access":"Uniform access trên GCS"},
+    "access":{"bucket_iam":"Quyền công khai trên bucket","license":"Giấy phép dữ liệu"},
+    "ownership":{"publisher":"Đơn vị phát hành","owner_contact":"Chủ sở hữu và kênh liên hệ"},
+    "incidents":{"incident_tables":"Bảng liên quan đến sự cố"},
+}
+DEFAULT_DOMAIN = dict(label="None",weights=WEIGHTS)
+DOMAINS = {
+    key:dict(label=label,weights=dict(zip(WEIGHTS,weights,strict=True)))
+    for key,label,weights in (
+        ("healthcare","Y tế",(25,10,10,5,15,20,5,5,5)),
+        ("finance","Tài chính",(25,20,10,10,10,10,5,5,5)),
+        ("public_data","Dữ liệu công",(25,10,20,15,5,5,10,5,5)),
+        ("research","Nghiên cứu",(30,15,20,5,5,5,5,10,5)),
+        ("commerce","TMĐT, marketing",(30,5,5,20,10,15,5,5,5)),
+        ("iot","IoT, cảm biến",(30,10,5,25,5,5,5,5,10)),
+    )
+}
 FIELDS = {"source","snapshot","owner","contact","owner_review","source_verified","upstream",
           "security","access","docs","freshness","fresh_due","fresh_ontime","incident_log",
-          "minor","medium","severe","open_minor","open_medium","open_severe","tables","purpose"}
+          "minor","medium","severe","open_minor","open_medium","open_severe","tables","purpose",
+          "ratings","manual_weights","domain","label_ratings"}
 ATTEST = ("owner_review","source_verified","upstream","security","access","docs","incident_log")
 
 
@@ -40,6 +63,26 @@ def validate(form, profile):
         out[k] = x
     if out["fresh_ontime"]>out["fresh_due"] or any(out["open_"+k]>out[k] for k in ("minor","medium","severe")):
         raise ValueError("Số trường hợp con vượt quá tổng.")
+    ratings = form.get("ratings", {})
+    if not isinstance(ratings, dict) or set(ratings) - WEIGHTS.keys():
+        raise ValueError("Tiêu chí tự đánh giá không hợp lệ.")
+    out["ratings"] = {}
+    for key, rating in ratings.items():
+        if (type(rating) not in (int, float) or not 0 <= rating <= 100):
+            raise ValueError(f"{LABELS[key]}: điểm tự đánh giá phải nằm trong khoảng 0–100.")
+        if key in MANUAL:
+            out["ratings"][key] = rating
+    domain = form.get("domain","")
+    if not isinstance(domain,str) or (domain and domain not in DOMAINS):
+        raise ValueError("Lĩnh vực đánh giá không hợp lệ.")
+    out["domain"] = domain
+    weights = DOMAINS.get(domain,DEFAULT_DOMAIN)["weights"]
+    out["manual_weights"] = {key:weights[key] for key in MANUAL}
+    submitted = form.get("label_ratings")
+    if submitted is None:
+        # Earlier clients supplied one rating per criterion.
+        submitted = {key:dict.fromkeys(METADATA_LABELS[key],rating) for key,rating in out["ratings"].items()}
+    out["label_ratings"] = validate_label_ratings(submitted)
     configs = form.get("tables",{})
     known = {t["name"] for t in profile["tables"]}
     if not isinstance(configs,dict) or set(configs)-known:
@@ -70,6 +113,19 @@ def validate(form, profile):
     return out
 
 
+def validate_label_ratings(submitted):
+    if not isinstance(submitted,dict) or submitted.keys()-METADATA_LABELS.keys():
+        raise ValueError("Tiêu chí đánh giá theo nhãn metadata không hợp lệ.")
+    for criterion,ratings in submitted.items():
+        labels=METADATA_LABELS[criterion]
+        if not isinstance(ratings,dict) or ratings.keys()-labels.keys():
+            raise ValueError(f"{LABELS[criterion]}: nhãn metadata không hợp lệ.")
+        for key,rating in ratings.items():
+            if type(rating) not in (int,float) or not 0<=rating<=100:
+                raise ValueError(f"{labels[key]}: điểm phải nằm trong khoảng 0–100.")
+    return submitted
+
+
 def check(label,score=None,weight=1,detail="",na=False,scope="dataset"):
     return dict(label=label,score=score,weight=weight,detail=detail,na=na,scope=scope)
 
@@ -78,111 +134,151 @@ def ratio(n,d):
     return 100*n/d if d else None
 
 
-def att(form,k,label,weight=1):
-    x=form[k]
-    return dict(verification="Khai báo có tham chiếu" if x["state"]!="unknown" else "Chưa xác minh", **check(label,{"pass":100,"fail":0,"unknown":None}[x["state"]],weight,x["ref"]))
-
-
-def common(f):
-    freshness = check("Các kỳ cập nhật đúng hạn",ratio(f["fresh_ontime"],f["fresh_due"]) if f["freshness"]=="periodic" else None,
-                      detail=f'{f["fresh_ontime"]}/{f["fresh_due"]} kỳ theo khai báo',na=f["freshness"]=="static")
-    risk=sum(p*(f[k]+.5*f["open_"+k]) for k,p in (("minor",5),("medium",15),("severe",30)))
-    incidents=f["incident_log"]
-    return {
-        "lineage":[check("Manifest và lần profiling đầu vào → đầu ra",100,1,"Worker ghi theo phiên bản"),
-                   att(f,"upstream","Lineage trước bước tiếp nhận")],
-        "provenance":[att(f,"source_verified","Xác minh đơn vị phát hành",.4),
-                      check("Định danh snapshot nguồn",100 if f["snapshot"] and f["source"] else None,.3,f["snapshot"])],
-        "freshness":[freshness],"security":[att(f,"security","Kiểm soát bảo mật được đối chiếu")],
-        "access":[att(f,"access","Quyền thực tế khớp chính sách")],
-        "ownership":[check("Có owner",100 if f["owner"] else None,.5,f["owner"]),
-                     check("Có kênh liên hệ",100 if f["contact"] else None,.3,f["contact"]),
-                     att(f,"owner_review","Xác nhận trách nhiệm còn hiệu lực",.2)],
-        "documentation":[att(f,"docs","Tài liệu và schema đã đối chiếu")],
-        "incidents":[check("Sự cố 90 ngày theo sổ đã xác nhận",max(0,100-risk) if incidents["state"]=="pass" else None,
-                           detail=incidents["ref"])]}
-
-
-def metrics(t,c):
+def quality_metrics(t):
     n=t["rows"]
-    columns={x["name"]:x for x in t["columns"]}
-    required=c["required"]
-    total=n*len(required)
-    missing=sum(columns[x]["missing"] for x in required)
-    rules=[check("Ô bắt buộc có giá trị",ratio(total-missing,total),.30,
-                 f"{missing}/{total} ô thiếu",scope=t["name"])]
+    columns=t["columns"]
+    total=n*len(columns)
+    missing=sum(column["missing"] for column in columns)
+    duplicates=t["duplicate_rows"]
+    rules=[check("Dòng phân biệt",ratio(n-duplicates,n),
+                 detail=f"{duplicates}/{n} dòng trùng toàn bộ",scope=t["name"]),
+           check("Ô có giá trị",ratio(total-missing,total),
+                 detail=f"{missing}/{total} ô thiếu",scope=t["name"])]
     v=t["validity"]
     vg=sum(x["passed"] for x in v); vt=sum(x["total"] for x in v)
-    rules.append(check("Miền giá trị hợp lệ",ratio(vg,vt) if c["check_validity"] else None,.25,
-                       f"{vt-vg}/{vt} vi phạm" if v else "Chưa có quy tắc miền",scope=t["name"]))
-    pk=c["key"]
-    if pk=="@olist":
-        good=t["key_passed"]
-    elif pk:
-        good=columns[pk]["singleton"]
-    else:
-        good=None
-    rules.append(check("Dòng có khóa hợp lệ và duy nhất",ratio(good,n) if good is not None else None,.20,
-                       f"{n-good}/{n} dòng lỗi" if good is not None else "Chưa xác nhận khóa",scope=t["name"]))
+    rules.append(check("Miền giá trị hợp lệ",ratio(vg,vt),
+                       detail=f"{vt-vg}/{vt} vi phạm" if vt else "Chưa có giá trị để kiểm tra",
+                       na=not vt,scope=t["name"]))
+    good=t["key_passed"]
+    rules.append(check("Dòng có khóa Olist đầy đủ và duy nhất",ratio(good,n) if good is not None else None,
+                       detail=f"{n-good}/{n} dòng lỗi" if good is not None else "Chưa có quy tắc khóa Olist",
+                       na=good is None,scope=t["name"]))
     refs=t["refs"]
     good_fk=sum(x["passed"] for x in refs); total_fk=sum(x["total"] for x in refs)
-    rules.append(check("Toàn vẹn tham chiếu",ratio(good_fk,total_fk) if c["check_refs"] else None,.25,
-                       f"{total_fk-good_fk}/{total_fk} tham chiếu lỗi" if refs else "Chưa có liên kết đã đo",scope=t["name"]))
-    auto=t.get("source_evidence",{}).get("expected_sha")
-    digest=auto or c["expected_sha"]
-    h=check("Khớp SHA-256 tham chiếu",100*int(t["sha256"]==digest) if digest else None,.3,
-            digest or "Chưa có manifest đối chiếu",scope=t["name"])
-    h["verification"]="Đối chiếu nguồn tự động" if auto else "So với mã người dùng nhập" if digest else "Chưa xác minh"
-    blocked=bool(pk and good is not None and good<n)
-    return rules,h,blocked
+    rules.append(check("Toàn vẹn tham chiếu",ratio(good_fk,total_fk),
+                       detail=f"{total_fk-good_fk}/{total_fk} tham chiếu lỗi" if total_fk else "Chưa có tham chiếu để kiểm tra",
+                       na=not total_fk,scope=t["name"]))
+    return rules
 
 
-def summarize(groups):
-    dims={}; scored=covered=applicable=0
-    for key,w in WEIGHTS.items():
-        rs=groups[key]; total=sum(r["weight"] for r in rs)
-        active=sum(r["weight"] for r in rs if not r["na"])
-        measured=[r for r in rs if not r["na"] and r["score"] is not None]
+def summarize(groups, weights=WEIGHTS):
+    dims={}; scored=covered=applicable=0.0
+    complete=True
+    group_weight=sum(weights[key] for key in groups)
+    for key,rs in groups.items():
+        w=weights[key]
+        active_rules=[r for r in rs if not r["na"]]
+        active=sum(r["weight"] for r in active_rules)
+        measured=[r for r in active_rules if r["score"] is not None]
         have=sum(r["weight"] for r in measured)
         points=sum(r["weight"]*r["score"] for r in measured)
-        applicable+=w*active/total; covered+=w*have/total; scored+=w*points/total
-        dims[key]=dict(label=LABELS[key],score=round(points/have,2) if have else None,
+        if active:
+            applicable+=w; covered+=w*have/active; scored+=w*points/active
+        complete=complete and len(measured)==len(active_rules)
+        dims[key]=dict(label=LABELS[key],weight=round(100*w/group_weight,2),score=round(points/have,2) if have else None,
                        coverage=round(100*have/active,2) if active else None,rules=rs)
-    verified_points=verified_weight=0.0
+    return dict(score=round(scored/covered,2) if covered else None,
+                coverage=round(100*covered/applicable,2) if applicable else 0,
+                complete=bool(covered) and complete,dimensions=dims)
+
+
+def equal_label_weights(groups):
+    result={}
     for key,rules in groups.items():
-        total_weight=sum(r["weight"] for r in rules)
-        for index,r in enumerate(rules):
-            automatic=(key=="quality" or (key=="lineage" and index==0) or
-                       (key in ("security","access") and index==1) or r.get("verification")=="Đối chiếu nguồn tự động")
-            if r["score"] is not None and not r["na"] and automatic:
-                weight=WEIGHTS[key]*r["weight"]/total_weight
-                verified_weight+=weight
-                verified_points+=weight*r["score"]
-    return dict(verified_score=round(verified_points/verified_weight,2) if verified_weight else None,
-                verified_coverage=round(100*verified_weight/applicable,2) if applicable else None,score=round(scored/covered,2) if covered else None,
-                coverage=round(100*covered/applicable,2) if applicable else None,dimensions=dims)
+        counts=Counter(rule["label"] for rule in rules if not rule["na"])
+        result[key]=[{**rule,"weight":1/counts[rule["label"]]} if not rule["na"] else rule
+                     for rule in rules]
+    return result
+
+
+def automatic_evaluation(profile, weights=WEIGHTS):
+    groups={key:[] for key in AUTOMATIC}
+    tables={}
+    manifest=profile.get("manifest",[])
+    linked=bool(profile.get("version") and profile.get("run") and manifest and
+                all(item.get("sha256") for item in manifest))
+    groups["lineage"]=[check("Manifest gắn với phiên bản và lần profiling",
+                             100 if linked else None,detail=f"{len(manifest)} tệp trong manifest")]
+
+    source=profile.get("source_verification",{})
+    source_url=source.get("url")
+    source_description=source.get("metadata",{}).get("subtitle")
+    documents=profile.get("documentation_files",[])
+    document_detail=", ".join(item["name"] for item in documents)
+    groups["documentation"].append(check("Có tệp tài liệu hoặc mô tả ở nguồn",
+                                          100 if documents or source_description else 0,
+                                          detail=document_detail or source_description or "Chưa ghi nhận tài liệu hoặc mô tả"))
+    groups["provenance"].append(check("Có URL nguồn được ghi nhận",100 if source_url else 0,
+                                    detail=source_url or "Chưa cung cấp URL nguồn"))
+
+    for t in profile["tables"]:
+        name=t["name"]
+        q=quality_metrics(t)
+        groups["quality"].extend(q)
+
+        columns=t["columns"]
+        described=sum(bool(c.get("name") and c.get("suggested_type")) for c in columns)
+        schema=check("Cột có tên và kiểu gợi ý",ratio(described,len(columns)),
+                     detail=f"{described}/{len(columns)} cột",scope=name)
+        groups["documentation"].append(schema)
+
+        digest=t.get("source_evidence",{}).get("expected_sha")
+        fingerprint=check("Có SHA-256 của tệp gốc",100 if t.get("sha256") else 0,scope=name)
+        reference=check("Khớp SHA-256 tham chiếu",100*int(t["sha256"]==digest) if digest else None,
+                        detail=digest or "Chưa đối chiếu nguồn",na=not (source_url or digest),scope=name)
+        groups["provenance"].extend((fingerprint,reference))
+        table_groups={"quality":q,"documentation":[schema],"provenance":[fingerprint,reference]}
+        tables[name]=summarize(table_groups,weights)
+
+    return summarize(equal_label_weights(groups),weights),tables
+
+
+def manual_evaluation(label_ratings, weights):
+    return summarize({key:[check(label,label_ratings.get(key,{}).get(name))
+                           for name,label in METADATA_LABELS[key].items()] for key in MANUAL},weights)
+
+
+def preview(profile):
+    automatic,_=automatic_evaluation(profile)
+    groups={key:dim["rules"] for key,dim in automatic["dimensions"].items()}
+    def preset(domain,auto):
+        return dict(**domain,automatic_share=sum(domain["weights"][key] for key in AUTOMATIC),
+                    preview=dict(score=auto["score"],coverage=auto["coverage"]))
+
+    domains={}
+    for key,domain in DOMAINS.items():
+        domains[key]=preset(domain,summarize(groups,domain["weights"]))
+    return dict(scoring_model=VERSION,automatic=automatic,domain_automatic=automatic,
+                default_domain=preset(DEFAULT_DOMAIN,automatic),domains=domains,
+                criterion_labels=LABELS,metadata_labels=METADATA_LABELS,
+                manual_criteria=manual_evaluation({},WEIGHTS)["dimensions"])
 
 
 def evaluate(profile,form):
     f=validate(form,profile)
-    base=common(f); all_q=[]; hashes=[]; tables={}; blockers=[]
-    controls=profile.get("storage_controls",{})
-    for dimension,key,label in (("security","uniform_access","Bucket bật uniform access"),
-                                ("access","no_public_binding","IAM trực tiếp trên bucket không cấp quyền công khai")):
-        observed=controls.get(key)
-        base[dimension].append(check(label,None if observed is None else 100*int(observed),
-                                     detail="Cấu hình bucket tại lúc profiling" if observed is not None else "Chưa quan sát được"))
-    weight_sum=sum(c["weight"] for c in f["tables"].values())
+    domain=DOMAINS.get(f["domain"],DEFAULT_DOMAIN)
+    weights=domain["weights"]
+    automatic_share=sum(weights[key] for key in AUTOMATIC)
+    manual_share=100-automatic_share
+    automatic,tables=automatic_evaluation(profile,weights)
+    manual=manual_evaluation(f["label_ratings"],weights)
+    blockers=[]
     for t in profile["tables"]:
-        name=t["name"]; cfg=f["tables"][name]; share=cfg["weight"]/weight_sum
-        q,h,blocked=metrics(t,cfg)
-        groups={**base,"quality":q,"provenance":base["provenance"]+[h]}
-        tables[name]=summarize(groups)
-        if blocked:
-            blockers.append(f'{name}: có dòng thiếu hoặc trùng khóa đã xác nhận.')
-        all_q.extend({**r,"weight":r["weight"]*share} for r in q)
-        hashes.append({**h,"weight":h["weight"]*share})
-    ds=summarize({**base,"quality":all_q,"provenance":base["provenance"]+hashes})
-    return dict(model=VERSION,purpose=f["purpose"],dataset=ds,tables=tables,blockers=blockers,
-                status="blocked" if blockers else "provisional" if ds["coverage"]<100 else "assessed")
+        key=f["tables"][t["name"]]["key"]
+        if not key:
+            continue
+        passed=t["key_passed"] if key=="@olist" else next(c["singleton"] for c in t["columns"] if c["name"]==key)
+        if passed is not None and passed<t["rows"]:
+            blockers.append(f'{t["name"]}: có dòng thiếu hoặc trùng khóa đã xác nhận.')
 
+    ready=automatic["complete"] and manual["complete"]
+    dataset=dict(score=round((automatic["score"]*automatic_share+manual["score"]*manual_share)/100,2) if ready else None,
+                 coverage=round((automatic["coverage"]*automatic_share+manual["coverage"]*manual_share)/100,2),
+                 dimensions={key:dict(label=LABELS[key],automatic=automatic["dimensions"].get(key),
+                                      manual=manual["dimensions"].get(key)) for key in WEIGHTS})
+    return dict(model=VERSION,purpose=f["purpose"],dataset=dataset,automatic=automatic,manual=manual,
+                weighting=dict(domain=f["domain"],label=domain["label"],
+                               automatic_share=automatic_share,manual_share=manual_share,
+                               criteria=weights),
+                tables=tables,blockers=blockers,
+                status="blocked" if blockers else "assessed" if ready else "provisional")

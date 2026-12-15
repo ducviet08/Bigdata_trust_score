@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from tornado.testing import AsyncHTTPTestCase
 
-from model import evaluate
+from model import AUTOMATIC, MANUAL, METADATA_LABELS, evaluate
 from profiling import expand, profile
 from server import application
 from storage import Store
@@ -61,6 +61,18 @@ class ApiTests(AsyncHTTPTestCase):
         self.assertEqual(orders["columns"][1]["suggested_type"],"text")
         self.assertEqual(orders["key_passed"],1)
         self.assertEqual(items["refs"][0]["passed"],1)
+        self.assertIsNotNone(p["automatic"]["score"])
+        self.assertTrue(p["automatic"]["complete"])
+        self.assertEqual(set(p["automatic"]["dimensions"]),set(AUTOMATIC))
+        self.assertEqual(set(p["manual_criteria"]),set(MANUAL))
+        expected_shares={"healthcare":50,"finance":60,"public_data":60,"research":75,
+                         "commerce":45,"iot":50}
+        self.assertEqual({key:d["automatic_share"] for key,d in p["domains"].items()},expected_shares)
+        self.assertTrue(all(sum(d["weights"].values())==100 for d in p["domains"].values()))
+        default_weights=dict(quality=30,lineage=10,provenance=10,freshness=10,security=10,
+                             access=10,ownership=5,documentation=5,incidents=10)
+        self.assertEqual(p["default_domain"]["weights"],default_weights)
+        self.assertEqual(p["default_domain"]["automatic_share"],55)
         form={"freshness":"static","tables":{ORDERS:{"key":"@olist","required":["order_id"]},ITEMS:{"check_refs":True}}}
         handle=self.req(base)["profile"]
         def score(form):
@@ -71,17 +83,72 @@ class ApiTests(AsyncHTTPTestCase):
         first=score(form)
         self.assertEqual(first["status"],"blocked")
         self.assertEqual(len(first["dataset"]["dimensions"]),9)
-        self.assertIsNone(first["dataset"]["dimensions"]["freshness"]["coverage"])
-        form["security"]={"state":"fail","ref":"audit 001"}
+        self.assertIsNone(first["dataset"]["score"])
+        self.assertEqual(first["manual"]["coverage"],0)
+        form["ratings"]={key:60 for key in MANUAL}
+        form["ratings"]["security"]=0
+        form["ratings"]["quality"]=0
         second=score(form)
         self.assertGreater(second["dataset"]["coverage"],first["dataset"]["coverage"])
-        self.assertLess(second["dataset"]["score"],first["dataset"]["score"])
-        self.assertEqual(second["dataset"]["verified_coverage"],first["dataset"]["verified_coverage"])
-        self.assertEqual(second["dataset"]["verified_score"],first["dataset"]["verified_score"])
+        self.assertEqual(second["status"],"blocked")
+        self.assertEqual(second["manual"]["score"],46.67)
+        self.assertNotIn("quality",second["evidence"]["ratings"])
+        self.assertEqual(second["automatic"],first["automatic"])
+        self.assertEqual(second["automatic"],p["automatic"])
+        self.assertEqual(second["dataset"]["score"],round(second["automatic"]["score"]*.55+46.67*.45,2))
         self.assertTrue(second["comparison"]["comparable"])
         self.assertGreater(second["comparison"]["coverage_delta"],0)
         self.assertEqual(len(self.req(base)["history"]),3)
         self.assertEqual(self.req(base+"/results/"+first["run"]),first)
+        form["manual_weights"]={"freshness":75,"security":0,"access":25,"ownership":0,"incidents":0}
+        form["label_ratings"]={key:dict.fromkeys(labels,40) for key,labels in METADATA_LABELS.items()}
+        form["label_ratings"]["access"]={"bucket_iam":20,"license":80}
+        weighted=score(form)
+        self.assertEqual(weighted["weighting"]["criteria"],default_weights)
+        self.assertEqual(weighted["weighting"]["manual_share"],45)
+        self.assertEqual(weighted["manual"]["score"],42.22)
+        self.assertEqual(weighted["manual"]["coverage"],100)
+        self.assertEqual(weighted["manual"]["dimensions"]["access"]["score"],50)
+        self.assertEqual(weighted["dataset"]["score"],round(weighted["automatic"]["score"]*.55+42.22*.45,2))
+        self.assertTrue(weighted["comparison"]["comparable"])
+        self.assertEqual(weighted["evidence"]["manual_weights"],{key:default_weights[key] for key in MANUAL})
+        self.assertEqual(weighted["automatic"],p["domain_automatic"])
+        del form["label_ratings"]["access"]["license"]
+        incomplete=score(form)
+        self.assertEqual(incomplete["manual"]["dimensions"]["access"]["coverage"],50)
+        self.assertEqual(incomplete["dataset"]["coverage"],95)
+        self.assertIsNone(incomplete["dataset"]["score"])
+        form["label_ratings"]["access"]["unknown"]=40
+        self.req(base+"/runs/score",{"request_id":uid(),"form":form,"profile":handle},400)
+        del form["label_ratings"]
+        form.update(domain="finance",ratings={key:40 for key in MANUAL})
+        finance=score(form)
+        self.assertEqual(finance["weighting"]["automatic_share"],60)
+        self.assertEqual(finance["weighting"]["manual_share"],40)
+        self.assertEqual(finance["weighting"]["criteria"]["lineage"],20)
+        self.assertEqual(finance["evidence"]["manual_weights"]["access"],10)
+        self.assertEqual(finance["dataset"]["score"],round(finance["automatic"]["score"]*.6+40*.4,2))
+        self.assertFalse(finance["comparison"]["comparable"])
+        form["label_ratings"]={key:dict.fromkeys(labels,40) for key,labels in METADATA_LABELS.items()}
+        form["label_ratings"]["access"]={"bucket_iam":20,"license":80}
+        labeled=score(form)
+        self.assertEqual(labeled["manual"]["dimensions"]["access"]["score"],50)
+        self.assertEqual(labeled["manual"]["score"],42.5)
+        active=labeled["automatic"]["dimensions"]["quality"]["rules"]
+        by_label={}
+        for rule in active:
+            if not rule["na"]:
+                by_label[rule["label"]]=by_label.get(rule["label"],0)+rule["weight"]
+        self.assertGreater(len(by_label),2)
+        self.assertEqual(set(by_label.values()),{1})
+        del form["label_ratings"]["access"]["license"]
+        pending=score(form)
+        self.assertEqual(pending["manual"]["dimensions"]["access"]["coverage"],50)
+        self.assertIsNone(pending["dataset"]["score"])
+        form["label_ratings"]["access"]["unknown"]=40
+        self.req(base+"/runs/score",{"request_id":uid(),"form":form,"profile":handle},400)
+        form["domain"]="unknown"
+        self.req(base+"/runs/score",{"request_id":uid(),"form":form,"profile":handle},400)
         self.req(base+"/runs/score",{"request_id":uid(),"form":form,"profile":"stale"},409)
 
     def test_invalid_manifest_and_request(self):
@@ -107,8 +174,27 @@ class WorkerTests(unittest.TestCase):
                 return evaluate(p,forms)
             good=measure(root/"a","person_id,event\n001,x\n002,y\n001,z\n")
             bad=measure(root/"b","person_id,event\n001,x\n003,y\n001,z\n")
-            self.assertEqual(good["dataset"]["coverage"],bad["dataset"]["coverage"])
-            self.assertGreater(good["dataset"]["score"],bad["dataset"]["score"])
+        self.assertEqual(good["automatic"]["coverage"],bad["automatic"]["coverage"])
+        self.assertGreater(good["automatic"]["score"],bad["automatic"]["score"])
+
+    def test_missing_and_mismatched_source_have_different_scores(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            path=root/"rows.csv"
+            path.write_text("id\n1\n")
+            data=profile([path],root,os.getenv("TEST_ENGINE","sqlite"))
+            data.update(version="v",run="r",manifest=[{"sha256":"recorded"}],
+                        source_verification={"url":"https://example.org/rows.csv"})
+            form={"ratings":{key:100 for key in MANUAL}}
+            missing=evaluate(data,form)
+            self.assertIsNone(missing["dataset"]["score"])
+            self.assertLess(missing["automatic"]["coverage"],100)
+            data["tables"][0]["source_evidence"]={"expected_sha":"0"*64}
+            mismatch=evaluate(data,form)
+            self.assertEqual(mismatch["status"],"assessed")
+            self.assertEqual(mismatch["automatic"]["coverage"],100)
+            self.assertEqual(mismatch["automatic"]["dimensions"]["provenance"]["rules"][-1]["score"],0)
+            self.assertEqual(mismatch["dataset"]["score"],round(mismatch["automatic"]["score"]*.55+45,2))
 
     def test_numeric_validity_and_unverified_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -121,6 +207,9 @@ class WorkerTests(unittest.TestCase):
                 evaluate(data,{"access":{"state":"pass","ref":""}})
             with self.assertRaises(ValueError):
                 evaluate(data,{"minor":1,"open_minor":2})
+        for ratings in ({"quality":101},{"quality":True},{"unknown":50}):
+            with self.assertRaises(ValueError):
+                evaluate(data,{"ratings":ratings})
 
     def test_bad_zip_is_rejected_and_raw_is_preserved(self):
         with tempfile.TemporaryDirectory() as t:
