@@ -12,6 +12,7 @@ const states = {
 
 let v = null, profile = null, result = null, view = "overview", timer = null, selection = 0;
 let allVersions = [];
+let editingVersionId = null;
 
 function node(tag, text, cls) {
   const e = document.createElement(tag);
@@ -265,6 +266,10 @@ async function openVersion(id, tab) {
   if (["failed", "ready"].includes(v.state)) {
     $("actions").append(act("Chạy lại profiling", () => run("profile")));
   }
+  if (["failed", "ready", "uploading"].includes(v.state)) {
+    $("actions").append(act("Sửa dữ liệu đầu vào", () => openEditInput(v)));
+    $("actions").append(act("Xóa phiên bản", () => removeVersion(v), "btn-danger"));
+  }
 
   draw();
   await list();
@@ -279,24 +284,43 @@ function draw() {
   document.querySelectorAll("[data-view]").forEach(b => b.classList.toggle("current", b.dataset.view === view));
 
   if (view === "history") {
-    const c = card("Các lần chạy đã hoàn thành");
+    const c = card();
+    const head = node("div", undefined, "card-head");
+    head.append(node("h2", "Các lần chạy đã hoàn thành"));
+    if (v.history?.length > 1) {
+      head.append(act("Dọn lịch sử cũ (giữ bản mới nhất)", () => cleanupHistory(), "btn-danger"));
+    }
+    c.append(head);
     if (!v.history?.length) {
       c.append(node("p", "Chưa có lần chạy nào hoàn thành."));
     } else {
       c.append(gridTable(
-        ["Thời gian", "Bước", "Điểm", "Độ bao phủ", "Chi tiết"],
-        [...v.history].reverse().map(h => [
-          when(h.at),
-          h.kind === "score" ? "Chấm điểm" : "Profiling",
-          fmt(h.score),
-          h.coverage == null ? "—" : fmt(h.coverage) + "%",
-          act("Xem", async () => {
-            const d = await api(path(v.id) + "/results/" + h.id);
-            panel.replaceChildren(node("h2", "Kết quả · " + when(h.at)));
-            if (h.kind === "score") renderScores(panel, d);
-            else renderProfile(panel, d);
-          })
-        ])
+        ["Thời gian", "Bước", "Điểm", "Độ bao phủ", "Thao tác"],
+        [...v.history].reverse().map(h => {
+          const btns = node("div", undefined, "row-actions");
+          btns.append(
+            act("Xem", async () => {
+              const d = await api(path(v.id) + "/results/" + h.id);
+              panel.replaceChildren(node("h2", "Kết quả · " + when(h.at)));
+              if (h.kind === "score") renderScores(panel, d);
+              else renderProfile(panel, d);
+            }),
+            act("Xóa", async () => {
+              if (!confirm("Xóa kết quả lịch sử này để giải phóng bộ nhớ?")) return;
+              v = await api(path(v.id) + "/history/" + h.id, "DELETE");
+              if (!v.profile) profile = null;
+              if (!v.latest) result = null;
+              draw();
+            }, "btn-danger")
+          );
+          return [
+            when(h.at),
+            h.kind === "score" ? "Chấm điểm" : "Profiling",
+            fmt(h.score),
+            h.coverage == null ? "—" : fmt(h.coverage) + "%",
+            btns
+          ];
+        })
       ));
     }
     panel.append(c);
@@ -304,6 +328,17 @@ function draw() {
   }
 
   if (!profile) {
+    if (v.state === "failed") {
+      const errCard = node("section", undefined, "card error-card");
+      errCard.append(
+        node("h2", "Không thể nạp hoặc phân tích dữ liệu đầu vào"),
+        node("p", v.error || "Worker gặp lỗi không xác định khi đọc dữ liệu.", "error-reason"),
+        node("p", "Bạn có thể sửa lại tùy chọn đọc hoặc chọn tệp dữ liệu đã chỉnh sửa bên dưới."),
+        act("Sửa dữ liệu đầu vào", () => openEditInput(v), "")
+      );
+      panel.append(errCard);
+      return;
+    }
     const msg = v.state === "uploading"
       ? "Chờ hoàn tất upload tệp dữ liệu."
       : "Metadata sẽ xuất hiện sau khi worker hoàn tất profiling.";
@@ -713,6 +748,12 @@ async function run(kind, form) {
   await openVersion(v.id, kind === "score" ? "overview" : "metadata");
 }
 
+const fmtBytes = bytes => {
+  if (bytes >= 1073741824) return fmt(bytes / 1073741824) + " GiB";
+  if (bytes >= 1048576) return fmt(bytes / 1048576) + " MiB";
+  return fmt(bytes / 1024) + " KiB";
+};
+
 async function transfer(version, files) {
   for (let i = 0; i < version.files.length; i++) {
     const m = version.files[i];
@@ -720,11 +761,31 @@ async function transfer(version, files) {
     if (target.complete) continue;
     const f = files.find(x => x.name === m.name && x.size === m.size);
     if (!f) throw Error("Thiếu tệp trong manifest: " + m.name);
-    note("Đang tải " + f.name + " (" + (i + 1) + "/" + version.files.length + ")");
-    const headers = { "Content-Type": "application/octet-stream" };
-    if (!target.direct) headers["X-Trust-Client"] = "workspace";
-    const r = await fetch(target.url, { method: "PUT", headers, body: f, credentials: target.direct ? "omit" : "same-origin" });
-    if (!r.ok) throw Error("Tải tệp lỗi: " + f.name + " (HTTP " + r.status + ")");
+
+    const chunkSize = target.chunk_size || 16 * 1048576;
+    if (!target.direct && target.chunked && f.size > chunkSize) {
+      let offset = target.offset || 0;
+      if (offset > f.size) offset = 0;
+      while (offset < f.size) {
+        const end = Math.min(offset + chunkSize, f.size);
+        const pct = Math.round((offset / f.size) * 100);
+        note(`Đang tải ${f.name} (${i + 1}/${version.files.length}) · ${pct}% (${fmtBytes(offset)} / ${fmtBytes(f.size)})`);
+        const headers = {
+          "Content-Type": "application/octet-stream",
+          "Content-Range": `bytes ${offset}-${end - 1}/${f.size}`,
+          "X-Trust-Client": "workspace"
+        };
+        const r = await fetch(target.url, { method: "PUT", headers, body: f.slice(offset, end), credentials: "same-origin" });
+        if (!r.ok) throw Error("Tải tệp lỗi: " + f.name + " (HTTP " + r.status + ")");
+        offset = end;
+      }
+    } else {
+      note("Đang tải " + f.name + " (" + (i + 1) + "/" + version.files.length + ")");
+      const headers = { "Content-Type": "application/octet-stream" };
+      if (!target.direct) headers["X-Trust-Client"] = "workspace";
+      const r = await fetch(target.url, { method: "PUT", headers, body: f, credentials: target.direct ? "omit" : "same-origin" });
+      if (!r.ok) throw Error("Tải tệp lỗi: " + f.name + " (HTTP " + r.status + ")");
+    }
   }
   await api(path(version.id) + "/runs/profile", "POST", { request_id: rid() });
   await openVersion(version.id, "evidence");
@@ -747,35 +808,124 @@ function renderSelectedFiles() {
     const meta = node("div", undefined, "file-meta");
     meta.append(
       node("span", ext, "ext-badge"),
-      node("span", fmt(f.size / 1048576) + " MiB")
+      node("span", fmtBytes(f.size))
     );
     li.append(node("span", f.name, "file-name"), meta);
     return li;
   }));
 }
 
+function setIntakeMode(version = null) {
+  editingVersionId = version ? version.id : null;
+  $("intake").reset();
+  $("selected").replaceChildren();
+  if (version) {
+    $("intakeEyebrow").textContent = "Chỉnh sửa phiên bản · " + version.id.slice(0, 12);
+    $("intakeTitle").textContent = "Sửa dữ liệu đầu vào";
+    $("intakeLead").textContent = "Cập nhật thông tin nguồn, tùy chọn đọc hoặc chọn lại tệp dữ liệu mới để thay thế tệp lỗi (để trống phần tệp nếu chỉ sửa tùy chọn đọc).";
+    $("submitUploadText").textContent = "Lưu thay đổi và phân tích lại";
+    $("cancelEdit").hidden = false;
+    $("files").required = false;
+    $("title").value = version.title || "";
+    $("sourceUrl").value = version.source_url || "";
+    $("sheets").value = (version.sheets || []).join("\n");
+    $("jsonField").value = version.json_field || "";
+    $("comparisonKey").value = version.comparison_key || "";
+  } else {
+    $("intakeEyebrow").textContent = "Tiếp nhận & Kiểm định";
+    $("intakeTitle").textContent = "Tiếp nhận dữ liệu";
+    $("intakeLead").textContent = "Tải CSV, TSV, Parquet, Excel, JSON/JSONL hoặc ZIP của cùng một phiên bản. Hệ thống sẽ kiểm tra dữ liệu và thu thập metadata khi nhận đủ tệp.";
+    $("submitUploadText").textContent = "Tải lên và phân tích";
+    $("cancelEdit").hidden = true;
+    $("files").required = true;
+  }
+}
+
+function openEditInput(version) {
+  clearTimeout(timer);
+  setIntakeMode(version);
+  note(version.error ? "Lỗi trước đó: " + version.error : "");
+  $("upload").hidden = false;
+  $("detail").hidden = true;
+}
+
+async function removeVersion(version) {
+  if (!confirm(`Xóa toàn bộ phiên bản "${version.title}" và các tệp dữ liệu gốc để giải phóng bộ nhớ?`)) return;
+  await api(path(version.id), "DELETE");
+  ++selection;
+  clearTimeout(timer);
+  v = profile = result = null;
+  setIntakeMode(null);
+  note("Đã xóa phiên bản và giải phóng dữ liệu.");
+  $("upload").hidden = false;
+  $("detail").hidden = true;
+  await list();
+}
+
+async function cleanupHistory() {
+  if (!v?.history?.length) return;
+  const keepProfile = [...v.history].reverse().find(h => h.kind === "profile")?.id;
+  const keepScore = [...v.history].reverse().find(h => h.kind === "score")?.id;
+  const toDelete = v.history.filter(h => h.id !== keepProfile && h.id !== keepScore);
+  if (!toDelete.length) {
+    note("Không có bản lịch sử cũ nào cần dọn.");
+    return;
+  }
+  if (!confirm(`Xóa ${toDelete.length} bản lịch sử cũ (giữ lại bản profiling và chấm điểm mới nhất)?`)) return;
+  for (const h of toDelete) {
+    v = await api(path(v.id) + "/history/" + h.id, "DELETE");
+  }
+  note(`Đã xóa ${toDelete.length} bản lịch sử cũ.`);
+  draw();
+}
+
 $("intake").onsubmit = async e => {
   e.preventDefault();
   $("submitUpload").disabled = true;
-  let created;
+  let targetVersion;
   try {
     const files = Array.from($("files").files);
-    created = await api("/api/versions", "POST", {
+    const payload = {
       title: $("title").value,
       source_url: $("sourceUrl").value.trim(),
       sheets: $("sheets").value.split(/\r?\n/).map(x => x.trim()).filter(Boolean),
       json_field: $("jsonField").value.trim(),
-      comparison_key: $("comparisonKey").value.trim(),
-      files: files.map(f => ({ name: f.name, size: f.size }))
-    });
-    await transfer(created, files);
+      comparison_key: $("comparisonKey").value.trim()
+    };
+    if (editingVersionId) {
+      if (files.length) {
+        payload.files = files.map(f => ({ name: f.name, size: f.size }));
+      }
+      targetVersion = await api(path(editingVersionId) + "/input", "PUT", payload);
+      setIntakeMode(null);
+      if (files.length) {
+        await transfer(targetVersion, files);
+      } else {
+        await api(path(targetVersion.id) + "/runs/profile", "POST", { request_id: rid() });
+        await openVersion(targetVersion.id, "metadata");
+      }
+    } else {
+      payload.files = files.map(f => ({ name: f.name, size: f.size }));
+      targetVersion = await api("/api/versions", "POST", payload);
+      await transfer(targetVersion, files);
+    }
   } catch (err) {
-    if (created) await openVersion(created.id);
+    if (targetVersion) await openVersion(targetVersion.id);
     showError(err);
   } finally {
     $("submitUpload").disabled = false;
   }
 };
+
+if ($("cancelEdit")) {
+  $("cancelEdit").onclick = () => {
+    setIntakeMode(null);
+    if (v) {
+      $("upload").hidden = true;
+      $("detail").hidden = false;
+    }
+  };
+}
 
 $("files").onchange = renderSelectedFiles;
 
@@ -806,10 +956,9 @@ $("new").onclick = () => {
   clearTimeout(timer);
   v = profile = result = null;
   note();
+  setIntakeMode(null);
   $("upload").hidden = false;
   $("detail").hidden = true;
-  $("intake").reset();
-  $("selected").replaceChildren();
   list().catch(showError);
 };
 

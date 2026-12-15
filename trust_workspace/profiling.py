@@ -1,5 +1,5 @@
-"""Profile immutable CSV snapshots. All identifiers originate from validated headers."""
-from formats import EXTENSIONS,prepare
+"""Profile immutable tabular snapshots. Supports out-of-core DuckDB execution for Big Data."""
+from formats import EXTENSIONS, LIMIT as MAX_FILE, MAX_COLUMNS, MAX_FILES, MIB, TOTAL_LIMIT as MAX_TOTAL, prepare
 import csv
 import hashlib
 import math
@@ -9,12 +9,7 @@ import sqlite3
 import zipfile
 from pathlib import Path
 
-MIB = 1024 * 1024
-MAX_FILES = 32
-MAX_COLUMNS = 128
-MAX_FILE = 192 * MIB
-MAX_TOTAL = 640 * MIB
-csv.field_size_limit(2 * MIB)
+csv.field_size_limit(4 * MIB)
 OLIST_KEYS = {"customers": ["customer_id"], "orders": ["order_id"],
               "products": ["product_id"], "sellers": ["seller_id"],
               "order_items": ["order_id", "order_item_id"],
@@ -29,12 +24,29 @@ def sha(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+_RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL",
+                   *[f"{p}{i}" for p in ("COM", "LPT") for i in range(1, 10)]}
+
+
+def explain_name_error(name, extensions):
+    if not isinstance(name, str) or not name.strip():
+        return "Tên tệp trống hoặc không hợp lệ."
+    if "/" in name or "\\" in name:
+        return f"Tệp '{name}' nằm trong thư mục con. Hãy nén trực tiếp các tệp bảng ở cấp gốc ZIP (không nén cả thư mục cha)."
+    if len(name) > 160:
+        return f"Tên tệp '{name}' dài {len(name)} ký tự (tối đa 160 ký tự)."
+    if not re.fullmatch(r"[\w .()-]+\.[A-Za-z0-9]+", name):
+        return f"Tên tệp '{name}' chứa ký tự đặc biệt không hợp lệ hoặc thiếu phần mở rộng."
+    if name.split(".")[0].upper() in _RESERVED_NAMES:
+        return f"Tên tệp '{name}' trùng tên thiết bị hệ thống không được phép."
+    ext = Path(name).suffix.lower()
+    if ext not in extensions:
+        return f"Tệp '{name}' có định dạng '{ext or 'không có'}' chưa hỗ trợ (chỉ hỗ trợ: {', '.join(sorted(extensions))})."
+    return None
+
+
 def valid_name(name, extensions):
-    return (isinstance(name, str) and len(name) <= 160 and
-            re.fullmatch(r"[\w .()-]+\.[A-Za-z0-9]+", name) and
-            name.split(".")[0].upper() not in {"CON", "PRN", "AUX", "NUL",
-            *[f"{p}{i}" for p in ("COM", "LPT") for i in range(1, 10)]} and
-            Path(name).suffix.lower() in extensions)
+    return explain_name_error(name, extensions) is None
 
 
 def expand(files, folder, *, documentation=None):
@@ -49,19 +61,33 @@ def expand(files, folder, *, documentation=None):
         archive = None
         try:
             if source.suffix.lower() == ".zip":
-                archive = zipfile.ZipFile(source)
+                try:
+                    archive = zipfile.ZipFile(source)
+                except zipfile.BadZipFile:
+                    raise ValueError(f"Tệp '{source.name}' không phải là tệp ZIP hợp lệ hoặc đã bị hỏng.")
                 if len(archive.infolist()) > MAX_FILES:
-                    raise ValueError("ZIP vượt giới hạn số mục.")
+                    raise ValueError(f"Tệp ZIP '{source.name}' chứa {len(archive.infolist())} mục, vượt giới hạn tối đa {MAX_FILES} mục.")
                 candidates = [(i.filename, i.file_size, i) for i in archive.infolist()]
             for name, size, member in candidates:
+                in_zip = f" trong '{source.name}'" if member is not None else ""
                 if member is not None and valid_name(name, {".md"}):
                     if documentation is not None:
                         documentation.append(dict(name=name,archive=source.name))
                     continue
+                err = explain_name_error(name, EXTENSIONS)
+                if err:
+                    raise ValueError(err.rstrip(".") + f"{in_zip}.")
+                if name.casefold() in seen:
+                    raise ValueError(f"Trùng tên tệp '{name}'{in_zip} (tên bảng không phân biệt hoa/thường phải là duy nhất).")
+                if size <= 0:
+                    raise ValueError(f"Tệp '{name}'{in_zip} bị rỗng (0 byte).")
+                if size > MAX_FILE:
+                    raise ValueError(f"Tệp '{name}'{in_zip} nặng {size / MIB:.1f} MiB, vượt giới hạn {MAX_FILE // (1024**3)} GiB.")
                 total += size
-                if (not valid_name(name, EXTENSIONS) or name.casefold() in seen or
-                    size <= 0 or size > MAX_FILE or total > MAX_TOTAL or len(outputs) >= MAX_FILES):
-                    raise ValueError("Cần tệp bảng ở gốc ZIP, tên riêng biệt và trong giới hạn kích thước.")
+                if total > MAX_TOTAL:
+                    raise ValueError(f"Tổng dung lượng dữ liệu vượt giới hạn {MAX_TOTAL // (1024**3)} GiB tại '{name}'{in_zip}.")
+                if len(outputs) >= MAX_FILES:
+                    raise ValueError(f"Vượt giới hạn tối đa {MAX_FILES} bảng (dư tại '{name}'{in_zip}).")
                 seen.add(name.casefold())
                 if member is None:
                     outputs.append(source)
@@ -72,14 +98,14 @@ def expand(files, folder, *, documentation=None):
                         while block := src.read(MIB):
                             written += len(block)
                             if written > size:
-                                raise ValueError("Kích thước ZIP không hợp lệ.")
+                                raise ValueError(f"Tệp '{name}'{in_zip} có kích thước giải nén lớn hơn khai báo trong header ZIP.")
                             dst.write(block)
                     outputs.append(path)
         finally:
             if archive:
                 archive.close()
     if not outputs:
-        raise ValueError("Không có bảng dữ liệu.")
+        raise ValueError("Không tìm thấy bảng dữ liệu hợp lệ nào (hỗ trợ CSV, TSV, Parquet, Excel, JSON/JSONL).")
     return outputs
 
 
@@ -96,9 +122,15 @@ def profile(files, work, engine=None, *, prepared=None):
     engine = engine or os.getenv("PROFILE_ENGINE", "duckdb")
     if engine == "duckdb":
         import duckdb
+        tmp_dir = work / "duckdb_tmp"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        threads = max(1, int(os.getenv("DUCKDB_THREADS", str(min(8, os.cpu_count() or 4)))))
+        memory_limit = os.getenv("DUCKDB_MEMORY_LIMIT", "2GB")
         db = duckdb.connect(str(work / "profile.duckdb"))
-        db.execute("SET threads=2")
-        db.execute("SET memory_limit='768MB'")
+        db.execute(f"SET threads={threads}")
+        db.execute("SET memory_limit=?", [memory_limit])
+        db.execute("SET temp_directory=?", [str(tmp_dir)])
+        db.execute("SET preserve_insertion_order=false")
     elif engine == "sqlite":
         db = sqlite3.connect(work / "profile.sqlite")
         def nonnegative(value):
@@ -111,45 +143,94 @@ def profile(files, work, engine=None, *, prepared=None):
     else:
         raise ValueError("Engine không hợp lệ.")
     try:
-        return _profile(db, prepared or prepare(files, work/"tables"), engine)
+        return _profile(db, prepared or prepare(files, work/"tables", native_duckdb=(engine=="duckdb")), engine)
     finally:
         db.close()
+
+
+def _validate_cols(cols, name):
+    if not cols:
+        raise ValueError(f"{name}: tệp rỗng hoặc thiếu dòng tiêu đề (header).")
+    if len(cols) > MAX_COLUMNS:
+        raise ValueError(f"{name}: có {len(cols)} cột, vượt giới hạn tối đa {MAX_COLUMNS} cột.")
+    seen = set()
+    for idx, c in enumerate(cols, 1):
+        if not c.strip():
+            raise ValueError(f"{name}: tên cột thứ {idx} bị trống.")
+        if len(c) > 128:
+            raise ValueError(f"{name}: tên cột thứ {idx} ('{c[:32]}…') dài {len(c)} ký tự, vượt tối đa 128.")
+        if any(ord(x) < 32 for x in c):
+            raise ValueError(f"{name}: tên cột '{c}' chứa ký tự điều khiển không hợp lệ.")
+        cf = c.casefold()
+        if cf in seen:
+            raise ValueError(f"{name}: trùng tên cột '{c}' (tên cột phải là duy nhất).")
+        seen.add(cf)
 
 
 def _profile(db, files, engine):
     tables = []
     for index, (path,raw_file,table_name,sheet) in enumerate(files):
         tab = f"t{index}"
-        with path.open(encoding="utf-8-sig", newline="") as stream:
-            reader = csv.reader(stream, strict=True)
-            cols = next(reader, [])
-            if not 0 < len(cols) <= MAX_COLUMNS or len({c.casefold() for c in cols}) != len(cols) or any(
-                    not c.strip() or len(c) > 128 or any(ord(x) < 32 for x in c) for c in cols):
-                raise ValueError(f"{path.name}: header trống, quá dài hoặc trùng tên.")
-            qcols = [ident(c) for c in cols]
-            if engine == "duckdb":
-                db.execute(f"CREATE TABLE {tab} AS SELECT * FROM read_csv(?, header=true, "
-                           "delim=',', quote='\"', escape='\"', all_varchar=true, "
-                           "strict_mode=true, sample_size=-1, parallel=false)", [str(path)])
-                actual = [c[0] for c in db.execute(f"SELECT * FROM {tab} LIMIT 0").description]
-                if actual != cols:
-                    raise ValueError(f"{path.name}: tên cột sau khi đọc khác header.")
+        ext = path.suffix.lower()
+        try:
+            if engine == "duckdb" and ext == ".parquet":
+                desc = db.execute("DESCRIBE SELECT * FROM read_parquet(?)", [str(path)]).fetchall()
+                cols = [r[0] for r in desc]
+                _validate_cols(cols, table_name)
+                for col_name, dtype, *_ in desc:
+                    upper = str(dtype).upper()
+                    if any(k in upper for k in ("STRUCT", "LIST", "MAP", "ARRAY", "BLOB", "UNION")) or upper.endswith("[]"):
+                        raise ValueError(f"{table_name}: cột '{col_name}' có kiểu '{dtype}' không phải kiểu vô hướng.")
+                qcols = [ident(c) for c in cols]
+                select_expr = ", ".join(f"CAST({q} AS VARCHAR) AS {q}" for q in qcols)
+                db.execute(f"CREATE TABLE {tab} AS SELECT {select_expr} FROM read_parquet(?)", [str(path)])
             else:
-                db.execute(f"CREATE TABLE {tab} (" + ",".join(q + " TEXT" for q in qcols) + ")")
-                def rows():
-                    for row in reader:
-                        if not row:
-                            continue
-                        if len(row) != len(cols):
-                            raise ValueError(f"{path.name}: sai số cột tại dòng {reader.line_num}.")
-                        yield row
-                db.executemany(f"INSERT INTO {tab} VALUES (" + ",".join("?" for c in cols) + ")", rows())
+                with path.open(encoding="utf-8-sig", newline="") as stream:
+                    delim = "\t" if ext == ".tsv" else ","
+                    reader = csv.reader(stream, delimiter=delim, strict=True)
+                    cols = next(reader, [])
+                    _validate_cols(cols, table_name)
+                    qcols = [ident(c) for c in cols]
+                    if engine == "duckdb":
+                        db.execute(f"CREATE TABLE {tab} AS SELECT * FROM read_csv(?, header=true, "
+                                   "delim=?, quote='\"', escape='\"', all_varchar=true, "
+                                   "strict_mode=true, sample_size=-1, parallel=true)", [str(path), delim])
+                        actual = [c[0] for c in db.execute(f"SELECT * FROM {tab} LIMIT 0").description]
+                        if actual != cols:
+                            raise ValueError(f"{table_name}: tên cột sau khi đọc ({len(actual)} cột) khác với dòng header ({len(cols)} cột).")
+                    else:
+                        db.execute(f"CREATE TABLE {tab} (" + ",".join(q + " TEXT" for q in qcols) + ")")
+                        def rows():
+                            for row in reader:
+                                if not row:
+                                    continue
+                                if len(row) != len(cols):
+                                    raise ValueError(f"{table_name}: dòng {reader.line_num} có {len(row)} cột, khác với header ({len(cols)} cột).")
+                                yield row
+                        db.executemany(f"INSERT INTO {tab} VALUES (" + ",".join("?" for c in cols) + ")", rows())
+        except ValueError:
+            raise
+        except UnicodeDecodeError as e:
+            raise ValueError(f"{table_name}: lỗi mã hóa UTF-8 tại byte {e.start} (cần lưu tệp ở chuẩn UTF-8).")
+        except csv.Error as e:
+            raise ValueError(f"{table_name}: lỗi cấu trúc CSV/TSV ({e}).")
+        except Exception as e:
+            raise ValueError(f"{table_name}: lỗi khi đọc dữ liệu — {e}")
         n = db.execute(f"SELECT COUNT(*) FROM {tab}").fetchone()[0]
+        col_stats = []
+        batch_size = 16 if engine == "duckdb" else 8
+        for start in range(0, len(qcols), batch_size):
+            batch = qcols[start:start + batch_size]
+            exprs = []
+            for q in batch:
+                norm = f"NULLIF(TRIM({q}), '')"
+                exprs.append(f"COUNT({norm}), COUNT(DISTINCT {norm}), MIN({norm}), MAX({norm})")
+            row_vals = db.execute(f"SELECT {', '.join(exprs)} FROM {tab}").fetchone()
+            for idx_b in range(len(batch)):
+                col_stats.append(row_vals[idx_b * 4:(idx_b + 1) * 4])
         columns = []
-        for col, q in zip(cols, qcols):
+        for col, q, (present, unique, sample, max_val) in zip(cols, qcols, col_stats):
             norm = f"NULLIF(TRIM({q}), '')"
-            present, unique, sample = db.execute(
-                f"SELECT COUNT({norm}), COUNT(DISTINCT {norm}), MIN({norm}) FROM {tab}").fetchone()
             hint = "text"
             if sample and not re.search(r"(_id|code|zip|prefix)", col, re.I):
                 if re.fullmatch(r"\d{4}-\d{2}-\d{2}([ T].*)?", sample):
@@ -161,8 +242,7 @@ def _profile(db, files, engine):
                 f"GROUP BY {norm} HAVING COUNT(*)=1) singles").fetchone()[0]
             entry=dict(name=col, missing=n-present, unique=unique, singleton=singleton, suggested_type=hint)
             if hint=="date/time":
-                entry["observed_min"],entry["observed_max"]=db.execute(
-                    f"SELECT MIN({norm}), MAX({norm}) FROM {tab}").fetchone()
+                entry["observed_min"],entry["observed_max"]=sample,max_val
             columns.append(entry)
         domain = ol_name(table_name)
         keys = OLIST_KEYS.get(domain, [])

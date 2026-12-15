@@ -383,7 +383,7 @@ summary:focus-visible {
 /* Notice & Warnings */
 #notice:not(:empty) {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   border: 1px solid #f59e0b;
   border-left: 4px solid #d97706;
@@ -394,7 +394,29 @@ summary:focus-visible {
   color: #92400e;
   font-weight: 500;
   font-size: 14px;
+  white-space: pre-line;
   box-shadow: var(--shadow-sm);
+}
+
+.error-card {
+  border-color: #fecaca;
+  border-left: 4px solid var(--bad);
+  background: #fef2f2;
+}
+
+.error-card h2 {
+  color: var(--bad-ink);
+}
+
+.error-reason {
+  color: var(--bad-ink);
+  background: #ffffff;
+  border: 1px solid #fecaca;
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  font-weight: 500;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 
 .warn {
@@ -636,6 +658,37 @@ textarea:focus {
   margin-top: 18px;
   display: flex;
   justify-content: flex-end;
+  gap: 10px;
+}
+
+.btn-danger {
+  background: var(--surface);
+  color: var(--bad);
+  border-color: #fecaca;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: var(--bad-bg);
+  border-color: var(--bad);
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.card-head h2 {
+  margin: 0;
+}
+
+.row-actions {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .btn-primary {
