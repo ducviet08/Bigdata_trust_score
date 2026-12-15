@@ -1,4 +1,9 @@
-.local-password
-__pycache__/
 .env
+.local-password
 data/
+__pycache__/
+*.py[cod]
+.venv/
+node_modules/
+.pytest_cache/
+trust_workspace/runtime/

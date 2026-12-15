@@ -1,6 +1,8 @@
 # Đặc tả hệ thống Enterprise Data Trust Scoring
 
-**Phiên bản 0.1 · Thiết kế đề xuất · 01/12/2026**
+**Đặc tả yêu cầu và thiết kế nền · 01/12/2026**
+
+> Tài liệu này giữ lại yêu cầu môn học và rubric. Phần công nghệ/kiến trúc bên dưới là thiết kế nền, không phải hướng dẫn chạy deployment hiện tại. Ứng dụng đang dùng duy nhất là `trust_workspace/`; xem [README Workspace](trust_workspace/README.md) và [sơ đồ kiến trúc hiện tại](docs/sơ%20đồ%20luồng%20kiến%20trúc%20dự%20án.md).
 
 ## 1. Ý tưởng và phạm vi
 
@@ -63,8 +65,8 @@ Mỗi bằng chứng ghi nguồn, thời điểm, phạm vi, giá trị quan sá
 | Giao diện web | Tải tệp, xem tiến độ, xác nhận biểu mẫu, xem điểm bảng và dataset, so sánh các lần đánh giá. |
 | API | Quản lý dataset, phiên bản, khai báo, job và kết quả. Kiểm soát quyền truy cập dữ liệu và metadata. |
 | Kho dữ liệu gốc | Lưu tệp theo dataset và phiên bản. Bản thử nghiệm dùng volume local. Có thể chuyển sang object storage tương thích S3 khi cần chia sẻ trực tuyến. |
-| Worker profiling và kiểm tra | Đọc CSV theo lô khi khả thi, ghi thống kê và chạy kiểm tra liên bảng. PySpark local mode là lựa chọn thực nghiệm để khảo sát khả năng mở rộng. |
-| Cơ sở dữ liệu metadata | SQLite nếu một tiến trình ghi. PostgreSQL khi cần nhiều worker hoặc nhiều người dùng đồng thời. Lưu bằng chứng, cấu hình, điểm và lịch sử. |
+| Worker profiling và kiểm tra | Workspace dùng worker Python riêng, DuckDB cho profiling; SQLite có thể dùng trong local/test. Không còn đường chạy PySpark/Portal trong ứng dụng. |
+| Cơ sở dữ liệu metadata | Workspace dùng SQLite local hoặc Firestore trên GCP; dữ liệu file/blob lưu local hoặc Cloud Storage. |
 
 Các thực thể tối thiểu gồm **Dataset**, **DatasetVersion**, **TableAsset**, **ProfilingRun**, **Evidence**, **RuleSetVersion**, **Evaluation**, **CheckResult** và **Incident**. Một lần đánh giá tham chiếu đến phiên bản dữ liệu, phiên bản quy tắc và tập bằng chứng cụ thể. Kết quả của mỗi kiểm tra lưu phạm vi, số bản ghi áp dụng, số vi phạm, điểm, trọng số và lý do.
 
