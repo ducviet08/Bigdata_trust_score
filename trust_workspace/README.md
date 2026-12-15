@@ -28,33 +28,35 @@ Nếu máy chưa có Docker, có thể dùng Python 3.11 trở lên với Tornad
 
 1. Chọn **Phiên bản mới**, đặt tên dataset, chọn các bảng hoặc một ZIP, bấm **Tải lên và phân tích**. Dùng cùng tên dataset cho các phiên bản cần so sánh. Tệp có tên riêng biệt, ở gốc ZIP, UTF-8, dấu phẩy, tối đa 192 MiB/tệp, 640 MiB tổng, 32 bảng và 128 cột/bảng. Upload dở có thể chọn lại bộ tệp để tiếp tục các tệp chưa hoàn tất.
 2. Xem **Metadata**: schema, kiểu gợi ý từ mẫu, số dòng, số thiếu, số giá trị phân biệt, dòng trùng, SHA-256 và quan hệ đã đo. Các quy tắc Olist nhận dạng theo tên CSV chuẩn. Với bảng khác, hệ thống tìm ứng viên liên bảng qua cột cùng tên kết thúc bằng `_id`, có giá trị lặp ở bảng con và duy nhất ở bảng cha. Người dùng xác nhận trước khi đưa vào điểm. Lần chạy đầu có thể cần vài phút với bộ Olist đầy đủ.
-3. Trong **Bằng chứng**, xác nhận khóa, cột bắt buộc và quy tắc áp dụng. Chọn mục đích sử dụng và trọng số bảng. Điền những bằng chứng còn có thể cung cấp. Kết luận quản trị thủ công phải có tham chiếu. Đối với snapshot lịch sử, chọn chế độ độ mới **Snapshot tĩnh** nếu phù hợp.
-4. Bấm **Xác nhận và chấm điểm**. Mở từng bảng hoặc tiêu chí để xem quy tắc, phạm vi, điểm và bằng chứng. Dùng **Lịch sử** để xem và tải kết quả cũ. **Chạy lại profiling** đo lại dữ liệu, còn chấm lại từ biểu mẫu tái sử dụng profile. Lỗi job hiển thị trên phiên bản. Giao diện lưu tối đa 100 lần chạy thành công gần nhất mỗi phiên bản, tệp kết quả vẫn nằm trong kho.
+3. Trong **Đánh giá**, mở danh sách **Lĩnh vực** để chọn một trong sáu lĩnh vực hoặc **None**. Mỗi lựa chọn có bộ trọng số cố định cho 9 tiêu chí. Nhập điểm từ 0 đến 100 cho từng nhãn metadata của phần người dùng. Điểm tự động nằm bên dưới biểu mẫu. Có thể xác nhận khóa chính từng bảng để áp dụng điều kiện chặn.
+4. Bấm **Lưu đánh giá và tính điểm**. Có thể lưu khi còn thiếu điểm và bổ sung sau. Dùng **Lịch sử** để xem và tải kết quả cũ. **Chạy lại profiling** đo lại dữ liệu, còn chấm lại từ biểu mẫu tái sử dụng profile. Lỗi job hiển thị trên phiên bản. Giao diện lưu tối đa 100 lần chạy thành công gần nhất mỗi phiên bản, tệp kết quả vẫn nằm trong kho.
 5. Kết quả có thay đổi so với lần trước khi cấu hình tương thích. Hệ thống cảnh báo khi điểm giảm từ 5 điểm cùng độ bao phủ hoặc độ bao phủ giảm từ 10 điểm phần trăm. Đây là ngưỡng thử nghiệm.
 
 ## Định dạng và nguồn đối chiếu
 
 Tệp ZIP chứa bảng ở cấp gốc. Với Excel, nhập tên các sheet cần phân tích, mỗi tên một dòng, hoặc để trống để đọc tất cả. Mỗi sheet thành một bảng; checksum là checksum của workbook. Với JSON, dùng mảng object phẳng hoặc nhập tên trường cấp gốc chứa mảng. JSONL cho phép các dòng có tập cột khác nhau. Giới hạn JSON dạng mảng là 16 MiB, bảng lớn nên dùng JSONL. TSV và các mã có số 0 đầu được giữ dạng text. Parquet yêu cầu DuckDB; Excel yêu cầu openpyxl và defusedxml trong image.
 
-Link HTTPS là tùy chọn. Kaggle connector đọc metadata rồi tải bản tham chiếu khi xác định được phiên bản. Với URL tải trực tiếp, worker chỉ gọi hostname chính xác trong biến môi trường SOURCE_HOSTS (mặc định raw.githubusercontent.com). Chỉ thêm máy chủ công khai do quản trị viên tin cậy. Link ngoài danh sách được ghi nhận làm tham chiếu. Link cần đăng nhập hoặc lỗi mạng vẫn cho phép chấm dữ liệu đã nộp. Kết quả nguồn và thời điểm kiểm tra lưu trong profile của lần chạy.
+Link HTTPS là tùy chọn. Kaggle connector đọc metadata rồi tải bản tham chiếu khi xác định được phiên bản. Với URL tải trực tiếp, worker chỉ gọi hostname chính xác trong biến môi trường SOURCE_HOSTS (mặc định raw.githubusercontent.com). Chỉ thêm máy chủ công khai do quản trị viên tin cậy. Nếu đã cung cấp link mà worker chưa đối chiếu được, phép kiểm tra nguồn sẽ còn thiếu cho đến khi lấy được bản tham chiếu hoặc nhập checksum đối chiếu cho các bảng. Kết quả nguồn và thời điểm kiểm tra lưu trong profile của lần chạy.
 
 SHA-256 tự động đối chiếu tệp có tên tương ứng. Khi cùng tên gốc nhưng khác định dạng, nhập tên một cột khóa duy nhất, không trống, để so các cột và giá trị dạng chuỗi độc lập thứ tự dòng/cột. Kết quả tương đương cấp bảng hiển thị riêng với kết quả checksum. Không tự quy đổi đơn vị, múi giờ hoặc độ chính xác số. Trang kết quả có điểm và độ bao phủ riêng cho các kiểm tra tự động cùng với điểm tổng có khai báo.
 
 ## Cách đọc điểm
 
-| Tiêu chí | Trọng số | Bằng chứng |
-|---|---:|---|
-| Chất lượng | 30% | Ô bắt buộc, miền hợp lệ, khóa duy nhất, khóa ngoại. Tỷ trọng nội bộ 30/25/20/25. |
-| Lineage | 10% | Liên kết phiên bản đầu vào–lần profiling–profile đầu ra và bằng chứng upstream. |
-| Nguồn gốc | 10% | Nguồn xác minh, snapshot được định danh, SHA-256 đối chiếu manifest độc lập. |
-| Độ mới | 10% | Tỷ lệ kỳ định kỳ đúng hạn từ khai báo. Snapshot tĩnh có thể không áp dụng. |
-| Bảo mật | 10% | Bằng chứng rà soát và trạng thái uniform access mà worker đọc được trên GCS. |
-| Tuân thủ truy cập | 10% | Kiểm tra chính sách khai báo và quyền công khai trực tiếp trên bucket nếu có quyền đọc IAM. |
-| Sở hữu | 5% | Owner, liên hệ, xác nhận trách nhiệm. |
-| Tài liệu | 5% | Tham chiếu rà soát tài liệu và schema. |
-| Sự cố | 10% | Sổ sự cố đủ 90 ngày. Phạt 5/15/30 theo mức độ, nhân 1,5 cho sự cố đang mở. |
+Với **None**, điểm tự động chiếm **55%** và điểm người dùng chiếm **45%**. Trọng số từng tiêu chí được chia đều cho các nhãn metadata áp dụng. Nếu nhãn tự động được kiểm tra ở nhiều bảng, các bảng áp dụng chia đều phần trọng số của nhãn đó. Ví dụ, **None** dành 10% tổng điểm cho Tuân thủ truy cập, gồm 5% cho quyền công khai và 5% cho giấy phép. Biểu mẫu đánh giá hiển thị bộ trọng số sau khi chọn lĩnh vực.
 
-Điểm là trung bình có trọng số trên bằng chứng đã đo. Độ bao phủ là trọng số đã đo chia trọng số áp dụng. Thiếu bằng chứng hiển thị chưa đánh giá. Vi phạm đo được có thể nhận 0 điểm. Báo cáo dataset chỉ tính bằng chứng dùng chung một lần, tổng hợp các kiểm tra cấp bảng theo trọng số đã chọn. Khóa chính vi phạm dẫn đến trạng thái chưa đạt dù điểm khác cao. Kiểu dữ liệu suy ra và quy tắc nhận diện quan hệ mang tính gợi ý. Điểm 100 với độ bao phủ thấp chỉ có nghĩa các phép đo có bằng chứng đạt tối đa.
+| Tiêu chí | Trọng số None | Phần đánh giá | Metadata hoặc bằng chứng |
+|---|---:|---|---|
+| Chất lượng | 30% | Tự động | Ô có giá trị, dòng phân biệt, quy tắc miền, khóa Olist và quan hệ đã đo |
+| Lineage | 10% | Tự động | Manifest gắn với phiên bản và lần profiling |
+| Nguồn gốc | 10% | Tự động | URL nguồn, SHA-256 tệp gốc và kết quả so với nguồn tham chiếu nếu có |
+| Độ mới | 10% | Người dùng | Khoảng ngày quan sát được và thời điểm cập nhật nguồn nếu có |
+| Bảo mật | 10% | Người dùng | Cấu hình uniform access quan sát được trên GCS |
+| Tuân thủ truy cập | 10% | Người dùng | Quyền công khai trực tiếp trên GCS và giấy phép ghi nhận ở nguồn |
+| Chủ sở hữu | 5% | Người dùng | Tên hoặc mã đơn vị phát hành từ nguồn, chủ sở hữu và liên hệ được khai báo |
+| Tài liệu | 5% | Tự động | Mức bao phủ tên và kiểu gợi ý của cột, tệp Markdown ở gốc ZIP hoặc mô tả nguồn Kaggle |
+| Lịch sử sự cố | 10% | Người dùng | Tên bảng liên quan đến sự cố nếu phát hiện được, cùng nhật ký do người dùng đối chiếu |
+
+Hệ thống chỉ hiển thị điểm uy tín khi có đủ kết quả tự động áp dụng và đủ điểm người dùng cho cấu hình đã chọn. Nếu đã nhập URL nguồn, kiểm tra checksum nguồn được tính vào độ bao phủ. Ô điểm người dùng bỏ trống làm giảm độ bao phủ. Điểm 0 được tính là đã đánh giá. Dashboard hiển thị cảnh báo nếu khóa chính đã xác nhận bị thiếu hoặc trùng. Báo cáo cũ vẫn mở được trong **Lịch sử** theo mô hình tại thời điểm chấm. Chạy lại profiling trên ZIP đã nộp để thu thập metadata tệp Markdown nếu profile cũ được tạo trước khi hỗ trợ trường này.
 
 ## Google Cloud
 
@@ -84,7 +86,7 @@ python -m unittest -v
 python verify_olist.py D:\bigdata\bigdata\data\raw
 ```
 
-Lệnh thứ hai nộp đủ bảy CSV qua HTTP, chờ worker độc lập xử lý, đối chiếu 1.547.756 dòng, 261.831 dòng trùng của geolocation, kiểm tra 7 điểm bảng và 9 tiêu chí cấp dataset. Bản thử này để trống bằng chứng quản trị. Tệp nguồn được mở chỉ đọc. Để thử thay đổi có kiểm soát, tạo bản sao CSV với một khóa đơn trùng hoặc một khóa ngoại sai rồi upload phiên bản mới.
+Lệnh thứ hai nộp đủ bảy CSV qua HTTP, chờ worker độc lập xử lý, đối chiếu 1.547.756 dòng, 261.831 dòng trùng của geolocation, kiểm tra 7 kết quả cấp bảng và 9 tiêu chí cấp dataset. Bản thử để trống phần điểm người dùng, nên điểm uy tín chưa được công bố. Tệp nguồn được mở chỉ đọc. Để thử thay đổi có kiểm soát, tạo bản sao CSV với một khóa đơn trùng hoặc một khóa ngoại sai rồi upload phiên bản mới.
 
 ## Vận hành và giới hạn
 

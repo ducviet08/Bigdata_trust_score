@@ -1,48 +1,73 @@
-"""Bounded conversion to tabular CSV for the shared profiler. Raw files stay immutable."""
+"""Bounded conversion and native pass-through for the shared profiler. Raw files stay immutable."""
 import csv
 import json
+import os
 import zipfile
 from pathlib import Path
 
 EXTENSIONS={".csv",".tsv",".parquet",".xlsx",".json",".jsonl"}
-LIMIT=192*1024**2
+MIB=1024**2
+GIB=1024**3
+MAX_FILES=int(os.getenv("MAX_FILES","64"))
+MAX_COLUMNS=int(os.getenv("MAX_COLUMNS","256"))
+LIMIT=int(os.getenv("MAX_FILE_BYTES",str(10*GIB)))
+TOTAL_LIMIT=int(os.getenv("MAX_TOTAL_BYTES",str(50*GIB)))
+JSON_LIMIT=int(os.getenv("MAX_JSON_BYTES",str(128*MIB)))
+EXCEL_UNZIP_LIMIT=int(os.getenv("MAX_EXCEL_UNZIP_BYTES",str(512*MIB)))
 
 
 def json_rows(path, field):
     def records():
-        with path.open(encoding="utf-8-sig") as f:
-            if path.suffix.lower()==".jsonl":
-                for line in f:
-                    if line.strip():
-                        yield json.loads(line)
-            else:
-                if path.stat().st_size>16*1024**2:
-                    raise ValueError("JSON vượt 16 MiB. Dùng JSONL cho bảng lớn.")
-                data=json.load(f)
-                if isinstance(data,dict) and field:
-                    data=data.get(field)
-                if not isinstance(data,list):
-                    raise ValueError("JSON cần mảng bản ghi hoặc tên trường chứa mảng.")
-                yield from data
+        try:
+            with path.open(encoding="utf-8-sig") as f:
+                if path.suffix.lower()==".jsonl":
+                    for lineno,line in enumerate(f,1):
+                        if line.strip():
+                            try:
+                                yield lineno,json.loads(line)
+                            except json.JSONDecodeError as e:
+                                raise ValueError(f"{path.name}: lỗi cú pháp JSONL tại dòng {lineno}, cột {e.colno} ({e.msg}).")
+                else:
+                    if path.stat().st_size>JSON_LIMIT:
+                        raise ValueError(f"{path.name}: JSON dạng mảng vượt giới hạn {JSON_LIMIT//MIB} MiB. Hãy dùng JSONL cho bảng lớn.")
+                    try:
+                        data=json.load(f)
+                    except json.JSONDecodeError as e:
+                        raise ValueError(f"{path.name}: lỗi cú pháp JSON tại dòng {e.lineno}, cột {e.colno} ({e.msg}).")
+                    if isinstance(data,dict) and field:
+                        if field not in data:
+                            raise ValueError(f"{path.name}: không tìm thấy trường '{field}' trong object JSON gốc.")
+                        data=data.get(field)
+                    if not isinstance(data,list):
+                        raise ValueError(f"{path.name}: JSON cần mảng bản ghi" + (f" tại trường '{field}'." if field else " hoặc hãy khai báo tên trường chứa mảng."))
+                    for idx,item in enumerate(data,1):
+                        yield idx,item
+        except UnicodeDecodeError as e:
+            raise ValueError(f"{path.name}: lỗi mã hóa UTF-8 tại byte {e.start} (cần tệp UTF-8).")
     cols={}
-    for row in records():
-        if not isinstance(row,dict) or any(isinstance(x,(list,dict)) for x in row.values()):
-            raise ValueError("JSON cần các bản ghi có giá trị vô hướng.")
+    for idx,row in records():
+        if not isinstance(row,dict):
+            raise ValueError(f"{path.name}: bản ghi thứ {idx} không phải object JSON.")
+        nested=[k for k,val in row.items() if isinstance(val,(list,dict))]
+        if nested:
+            raise ValueError(f"{path.name}: bản ghi thứ {idx} có trường lồng nhau '{nested[0]}' (chỉ hỗ trợ giá trị phẳng/vô hướng).")
         cols.update(dict.fromkeys(row))
-        if len(cols)>128:
-            raise ValueError("Bảng vượt 128 cột.")
+        if len(cols)>MAX_COLUMNS:
+            raise ValueError(f"{path.name}: bảng có hơn {MAX_COLUMNS} cột.")
+    if not cols:
+        raise ValueError(f"{path.name}: tệp JSON/JSONL không có dữ liệu.")
     yield list(cols)
-    for row in records():
+    for _,row in records():
         yield [row.get(c) for c in cols]
 
 
-def prepare(files,folder,sheets=(),field=""):
+def prepare(files,folder,sheets=(),field="",native_duckdb=False):
     folder.mkdir(parents=True,exist_ok=True)
     tables=[]; used=set(); size=0; selected=set()
     def add(src,name,rows=None,sheet=None):
         nonlocal size
-        if len(tables)>=32 or name.casefold() in used:
-            raise ValueError("Quá 32 bảng hoặc trùng tên bảng.")
+        if len(tables)>=MAX_FILES or name.casefold() in used:
+            raise ValueError(f"Quá {MAX_FILES} bảng hoặc trùng tên bảng.")
         used.add(name.casefold())
         path=src
         if rows is not None:
@@ -51,19 +76,19 @@ def prepare(files,folder,sheets=(),field=""):
                 writer=csv.writer(f)
                 until_check=0
                 for row in rows:
-                    if len(row)>128:
-                        raise ValueError("Bảng vượt 128 cột.")
+                    if len(row)>MAX_COLUMNS:
+                        raise ValueError(f"Bảng vượt {MAX_COLUMNS} cột.")
                     until_check+=writer.writerow(row)
-                    if until_check>=64*1024:
+                    if until_check>=256*1024:
                         length=f.tell()
-                        if length>LIMIT or size+length>640*1024**2:
+                        if length>LIMIT or size+length>TOTAL_LIMIT:
                             raise ValueError("Bảng sau chuyển đổi vượt giới hạn.")
                         until_check=0
         length=path.stat().st_size
         if length>LIMIT:
-            raise ValueError("Bảng vượt 192 MiB.")
+            raise ValueError("Bảng vượt giới hạn kích thước tệp.")
         size+=length
-        if size>640*1024**2:
+        if size>TOTAL_LIMIT:
             raise ValueError("Tổng bảng vượt giới hạn.")
         tables.append((path,src,name,sheet))
     for src in files:
@@ -71,16 +96,33 @@ def prepare(files,folder,sheets=(),field=""):
         if ext==".csv":
             add(src,src.name)
         elif ext==".tsv":
-            with src.open(encoding="utf-8-sig",newline="") as f:
-                add(src,src.name,csv.reader(f,delimiter="\t",strict=True))
+            if native_duckdb:
+                add(src,src.name)
+            else:
+                def tsv_rows():
+                    try:
+                        with src.open(encoding="utf-8-sig",newline="") as f:
+                            reader=csv.reader(f,delimiter="\t",strict=True)
+                            yield from reader
+                    except UnicodeDecodeError as e:
+                        raise ValueError(f"{src.name}: lỗi mã hóa UTF-8 tại byte {e.start} (cần tệp UTF-8).")
+                    except csv.Error as e:
+                        raise ValueError(f"{src.name}: lỗi định dạng TSV ({e}).")
+                add(src,src.name,tsv_rows())
         elif ext in (".json",".jsonl"):
             add(src,src.name,json_rows(src,field))
         elif ext==".xlsx":
             from openpyxl import load_workbook
-            with zipfile.ZipFile(src) as z:
-                if len(z.infolist())>1500 or sum(x.file_size for x in z.infolist())>LIMIT:
-                    raise ValueError("Workbook vượt giới hạn giải nén.")
-            book=load_workbook(src,read_only=True,data_only=True,keep_links=False)
+            try:
+                with zipfile.ZipFile(src) as z:
+                    if len(z.infolist())>1500 or sum(x.file_size for x in z.infolist())>EXCEL_UNZIP_LIMIT:
+                        raise ValueError(f"{src.name}: workbook vượt giới hạn giải nén ({EXCEL_UNZIP_LIMIT//MIB} MiB).")
+            except zipfile.BadZipFile:
+                raise ValueError(f"{src.name}: không phải tệp Excel (.xlsx) hợp lệ hoặc tệp bị hỏng.")
+            try:
+                book=load_workbook(src,read_only=True,data_only=True,keep_links=False)
+            except Exception as e:
+                raise ValueError(f"{src.name}: không đọc được tệp Excel ({e}).")
             try:
                 for ws in book.worksheets:
                     if sheets and ws.title not in sheets:
@@ -90,20 +132,29 @@ def prepare(files,folder,sheets=(),field=""):
             finally:
                 book.close()
         elif ext==".parquet":
-            import duckdb
-            with duckdb.connect(config={"memory_limit":"512MB","threads":"2"}) as db:
-                cursor=db.execute("SELECT * FROM read_parquet(?)",[str(src)])
-                def rows():
-                    yield [x[0] for x in cursor.description]
-                    while batch:=cursor.fetchmany(2048):
-                        for row in batch:
-                            if any(isinstance(x,(dict,list,bytes)) for x in row):
-                                raise ValueError("Parquet cần cột vô hướng.")
-                            yield row
-                add(src,src.name,rows())
+            if native_duckdb:
+                add(src,src.name)
+            else:
+                import duckdb
+                threads=os.getenv("DUCKDB_THREADS",str(min(8,os.cpu_count() or 4)))
+                mem=os.getenv("DUCKDB_MEMORY_LIMIT","2GB")
+                with duckdb.connect(config={"memory_limit":mem,"threads":threads}) as db:
+                    cursor=db.execute("SELECT * FROM read_parquet(?)",[str(src)])
+                    def rows():
+                        yield [x[0] for x in cursor.description]
+                        while batch:=cursor.fetchmany(8192):
+                            for row in batch:
+                                for col_desc,val in zip(cursor.description,row):
+                                    if isinstance(val,(dict,list,bytes)):
+                                        raise ValueError(f"{src.name}: cột '{col_desc[0]}' chứa kiểu phức tạp/nhị phân (chỉ hỗ trợ cột vô hướng).")
+                                yield row
+                    add(src,src.name,rows())
         else:
-            raise ValueError("Định dạng chưa hỗ trợ.")
-    if set(sheets)-selected or not tables:
-        raise ValueError("Không tìm thấy sheet hoặc bảng được chọn.")
+            raise ValueError(f"{src.name}: định dạng '{ext}' chưa được hỗ trợ.")
+    missing_sheets=sorted(set(sheets)-selected)
+    if missing_sheets:
+        raise ValueError(f"Không tìm thấy sheet đã khai báo trong tệp Excel: {', '.join(missing_sheets)}.")
+    if not tables:
+        raise ValueError("Không tìm thấy bảng dữ liệu nào để phân tích.")
     return tables
 

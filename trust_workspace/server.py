@@ -3,6 +3,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -10,9 +11,10 @@ from urllib.parse import urlsplit
 import tornado.httpserver
 import tornado.web
 
+from model import preview
 from profiling import MAX_FILE
 from storage import Store
-from workflow import Conflict, create, item, queue, raw
+from workflow import Conflict, create, delete_history, delete_version, item, queue, raw, update_input
 
 STATIC=Path(__file__).with_name("static")
 ID=r"([0-9a-f]{32})"
@@ -47,7 +49,7 @@ class Handler(tornado.web.RequestHandler):
                 raise tornado.web.HTTPError(403)
         elif self.request.host_name not in ("localhost","127.0.0.1","::1"):
             raise tornado.web.HTTPError(403)
-        if self.request.method in ("POST","PUT"):
+        if self.request.method in ("POST","PUT","DELETE"):
             origin=self.request.headers.get("Origin")
             if self.request.headers.get("X-Trust-Client")!="workspace" or (origin and urlsplit(origin).netloc!=self.request.host):
                 raise tornado.web.HTTPError(403)
@@ -104,6 +106,22 @@ class Version(Handler):
     async def get(self,id):
         self.finish(await self.call(self.store.get,id))
 
+    async def delete(self,id):
+        await self.call(delete_version,self.store,id)
+        self.finish({"deleted":id})
+
+
+class VersionInput(Handler):
+    async def put(self,id):
+        b=self.body()
+        v=await self.call(update_input,self.store,id,b.get("title"),b.get("files"),b.get("source_url",""),b.get("sheets"),b.get("json_field",""),b.get("comparison_key",""))
+        self.finish(v)
+
+
+class HistoryItem(Handler):
+    async def delete(self,id,run_id):
+        self.finish(await self.call(delete_history,self.store,id,run_id))
+
 
 class Session(Handler):
     async def post(self,id,index):
@@ -114,9 +132,10 @@ class Session(Handler):
         if self.store.cloud:
             origin=self.request.headers.get("Origin")
             url=await self.call(self.store.session,raw(id,f["name"]),f["size"],origin)
-            self.finish({"url":url,"direct":True})
+            self.finish({"url":url,"direct":True,"chunked":True,"chunk_size":32*1024*1024,"offset":0})
         else:
-            self.finish({"url":f"/api/versions/{id}/files/{index}","direct":False})
+            offset=await self.call(self.store.partial_size,raw(id,f["name"]))
+            self.finish({"url":f"/api/versions/{id}/files/{index}","direct":False,"chunked":True,"chunk_size":16*1024*1024,"offset":offset})
 
 
 @tornado.web.stream_request_body
@@ -129,15 +148,35 @@ class Upload(Handler):
         id,index=self.path_args
         self.file=await self.call(item,self.store,id,int(index))
         self.received=0
+        self.chunk=None
+        cr=self.request.headers.get("Content-Range")
+        if cr:
+            m=re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)",cr.strip())
+            if not m:
+                self.problem(400,"Content-Range không hợp lệ.")
+            start,end,total=map(int,m.groups())
+            if total!=self.file["size"] or not 0<=start<=end<total:
+                self.problem(400,"Phạm vi chunk không khớp manifest.")
+            self.chunk=(start,end-start+1,total)
         self.upload=tempfile.TemporaryFile()
 
     def data_received(self,chunk):
         self.received+=len(chunk)
-        if self.received>self.file["size"]:
+        limit=self.chunk[1] if self.chunk else self.file["size"]
+        if self.received>limit:
             raise tornado.web.HTTPError(413)
         self.upload.write(chunk)
 
     async def put(self,id,index):
+        if self.chunk:
+            start,expected,total=self.chunk
+            if self.received!=expected:
+                self.problem(400,"Kích thước chunk không khớp Content-Range.")
+            self.upload.seek(0)
+            complete=await self.call(self.store.put_chunk,raw(id,self.file["name"]),self.upload,start,expected,total)
+            self.set_status(201 if complete else 200)
+            self.finish({"complete":complete,"received":start+expected})
+            return
         if self.received!=self.file["size"]:
             self.problem(400,"Kích thước tệp khác manifest.")
         self.upload.seek(0)
@@ -167,13 +206,18 @@ class Result(Handler):
             key=next((r["key"] for r in v["history"] if r["id"]==kind),None)
         if not key:
             raise tornado.web.HTTPError(404)
-        self.finish(await self.call(self.store.read_json,key))
+        data=await self.call(self.store.read_json,key)
+        if "engine" in data and "manifest" in data:
+            data.setdefault("storage_backend","gcs" if self.store.cloud else "local")
+            data.update(preview(data))
+        self.finish(data)
 
 
 def application(store):
     base="/api/versions/"+ID
     return tornado.web.Application([(r"/",Static),(r"/(app\.js|style\.css)",Static),
-        ("/api/versions",Versions),(base,Version),(base+"/files/([0-9]+)/session",Session),
+        ("/api/versions",Versions),(base,Version),(base+"/input",VersionInput),
+        (base+"/history/([0-9a-f]{32})",HistoryItem),(base+"/files/([0-9]+)/session",Session),
         (base+"/files/([0-9]+)",Upload),(base+"/runs/(profile|score)",Runs),
         (base+"/results/(profile|latest|[0-9a-f]{32})",Result)],store=store)
 
@@ -183,8 +227,8 @@ async def main():
     if store.cloud and not os.environ.get("IAP_AUDIENCE"):
         raise RuntimeError("Set IAP_AUDIENCE for the team service.")
     port=int(os.getenv("PORT","8080"))
-    srv=tornado.httpserver.HTTPServer(application(store),max_body_size=MAX_FILE,max_buffer_size=MAX_FILE,
-                                     body_timeout=600)
+    srv=tornado.httpserver.HTTPServer(application(store),max_body_size=MAX_FILE,max_buffer_size=64*1024*1024,
+                                     body_timeout=3600)
     srv.listen(port,address=os.getenv("HOST","127.0.0.1"))
     logging.warning("Trust Workspace listening on port %s",port)
     await asyncio.Event().wait()

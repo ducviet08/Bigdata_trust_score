@@ -121,6 +121,74 @@ class Store:
         p=self.root/key
         return p.stat().st_size if p.is_file() else None
 
+    def partial_size(self,key):
+        if self.cloud:
+            return 0
+        p=self.root/(key+".part")
+        return p.stat().st_size if p.is_file() else 0
+
+    def put_chunk(self,key,src,offset,length,total_size):
+        if self.cloud:
+            raise NotImplementedError("Cloud uploads go directly to GCS.")
+        target=self.root/key
+        target.parent.mkdir(parents=True,exist_ok=True)
+        part=self.root/(key+".part")
+        if offset==0 and part.exists():
+            part.unlink()
+        mode="r+b" if part.exists() else "wb"
+        with part.open(mode) as dst:
+            dst.seek(0,os.SEEK_END)
+            if dst.tell()!=offset:
+                raise ValueError("Offset chunk không khớp dữ liệu đã nhận.")
+            remaining=length
+            while remaining>0:
+                buf=src.read(min(1024*1024,remaining))
+                if not buf:
+                    raise ValueError("Dữ liệu chunk bị thiếu.")
+                dst.write(buf)
+                remaining-=len(buf)
+            dst.flush()
+        if offset+length==total_size:
+            os.replace(part,target)
+            return True
+        return False
+
+    def delete(self,key):
+        if self.cloud:
+            from google.api_core.exceptions import NotFound
+            try:
+                self.bucket.blob(key).delete()
+            except NotFound:
+                pass
+            return
+        (self.root/key).unlink(missing_ok=True)
+        (self.root/(key+".part")).unlink(missing_ok=True)
+
+    def delete_prefix(self,prefix):
+        if self.cloud:
+            blobs=list(self.bucket.list_blobs(prefix=prefix))
+            if blobs:
+                self.bucket.delete_blobs(blobs)
+            return
+        p=self.root/prefix.rstrip("/")
+        if p.exists():
+            shutil.rmtree(p,ignore_errors=True)
+
+    def delete_version(self,id):
+        if self.cloud:
+            if not self.docs.document(id).get().exists:
+                raise KeyError(id)
+            for prefix in (f"raw/{id}/",f"results/{id}/",f"forms/{id}/"):
+                self.delete_prefix(prefix)
+            self.docs.document(id).delete()
+            return
+        with closing(self.connect()) as db, db:
+            cur=db.execute("DELETE FROM versions WHERE id=?",(id,))
+            if cur.rowcount==0:
+                raise KeyError(id)
+        for prefix in (f"raw/{id}/",f"results/{id}/",f"forms/{id}/"):
+            self.delete_prefix(prefix)
+
     def fetch(self,key,path):
         if self.cloud:
             self.bucket.blob(key).download_to_filename(str(path))

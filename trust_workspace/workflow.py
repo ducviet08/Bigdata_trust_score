@@ -11,7 +11,7 @@ from pathlib import Path
 from formats import EXTENSIONS,prepare
 from sources import validate_url,verify
 from model import evaluate, validate
-from profiling import MAX_FILE, MAX_FILES, MAX_TOTAL, expand, profile, sha, valid_name
+from profiling import MAX_FILE, MAX_FILES, MAX_TOTAL, MIB, expand, explain_name_error, profile, sha, valid_name
 
 
 class Conflict(ValueError):
@@ -26,30 +26,96 @@ def raw(id,name):
     return f"raw/{id}/{name}"
 
 
-def create(store,title,manifest,source_url="",sheets=None,json_field="",comparison_key=""):
+def _validate_options(title,source_url="",sheets=None,json_field="",comparison_key=""):
     source_url=validate_url(source_url)
     sheets=[] if sheets is None else sheets
     if not isinstance(sheets,list) or len(sheets)>32 or any(not isinstance(x,str) or len(x)>31 for x in sheets):
         raise ValueError("Danh sách sheet không hợp lệ.")
     if any(not isinstance(x,str) or len(x)>128 for x in (json_field,comparison_key)):
         raise ValueError("Tên trường không hợp lệ.")
-    if not isinstance(title,str) or not 1<=len(title.strip())<=120 or not isinstance(manifest,list) or not 1<=len(manifest)<=MAX_FILES:
-        raise ValueError("Cần tên bộ dữ liệu và 1–32 tệp.")
+    if not isinstance(title,str) or not 1<=len(title.strip())<=120:
+        raise ValueError("Cần tên bộ dữ liệu hợp lệ.")
+    return title.strip(),source_url,sheets,json_field,comparison_key
+
+
+def _validate_manifest(manifest):
+    if not isinstance(manifest,list) or not 1<=len(manifest)<=MAX_FILES:
+        raise ValueError(f"Cần 1–{MAX_FILES} tệp (hiện có {len(manifest) if isinstance(manifest,list) else 0}).")
     files=[]; names=set()
     for f in manifest:
         if not isinstance(f,dict):
             raise ValueError("Manifest không hợp lệ.")
         name,size=f.get("name"),f.get("size")
-        if not valid_name(name,EXTENSIONS|{".zip"}) or name.casefold() in names or type(size)!=int or not 0<size<=MAX_FILE:
-            raise ValueError("Tên, kích thước hoặc định dạng tệp không hợp lệ.")
+        err=explain_name_error(name,EXTENSIONS|{".zip"})
+        if err:
+            raise ValueError(err)
+        if name.casefold() in names:
+            raise ValueError(f"Trùng tên tệp '{name}' trong danh sách nộp.")
+        if type(size)!=int or size<=0:
+            raise ValueError(f"Tệp '{name}' bị rỗng (0 byte) hoặc kích thước không hợp lệ.")
+        if size>MAX_FILE:
+            raise ValueError(f"Tệp '{name}' nặng {size/MIB:.1f} MiB, vượt giới hạn {MAX_FILE//(1024**3)} GiB mỗi tệp.")
         files.append(dict(name=name,size=size)); names.add(name.casefold())
     if sum(f["size"] for f in files)>MAX_TOTAL:
-        raise ValueError("Tổng dữ liệu vượt 640 MiB.")
-    dataset=hashlib.sha256(title.strip().casefold().encode()).hexdigest()
-    v=dict(id=uid(),source_url=source_url,sheets=sheets,json_field=json_field,comparison_key=comparison_key,dataset=dataset,title=title.strip(),files=files,created=time.time(),state="uploading",job=None,
+        raise ValueError(f"Tổng dữ liệu vượt giới hạn {MAX_TOTAL // (1024**3)} GiB.")
+    return files
+
+
+def create(store,title,manifest,source_url="",sheets=None,json_field="",comparison_key=""):
+    title,source_url,sheets,json_field,comparison_key=_validate_options(title,source_url,sheets,json_field,comparison_key)
+    files=_validate_manifest(manifest)
+    dataset=hashlib.sha256(title.casefold().encode()).hexdigest()
+    v=dict(id=uid(),source_url=source_url,sheets=sheets,json_field=json_field,comparison_key=comparison_key,dataset=dataset,title=title,files=files,created=time.time(),state="uploading",job=None,
            profile=None,latest=None,history=[],error=None)
     store.create(v)
     return v
+
+
+def update_input(store,id,title,manifest=None,source_url="",sheets=None,json_field="",comparison_key=""):
+    title,source_url,sheets,json_field,comparison_key=_validate_options(title,source_url,sheets,json_field,comparison_key)
+    files=_validate_manifest(manifest) if manifest is not None else None
+    dataset=hashlib.sha256(title.casefold().encode()).hexdigest()
+    def edit(v):
+        if v["state"] in ("queued","running") and v.get("job") and time.time()-v["job"]["updated"]<7200:
+            raise Conflict("Phiên bản đang có một job.")
+        v.update(title=title,dataset=dataset,source_url=source_url,sheets=sheets,json_field=json_field,comparison_key=comparison_key,error=None)
+        if files is not None:
+            v["files"]=files
+            v["state"]="uploading"
+            v["profile"]=None
+            return True
+        if v["state"]=="failed":
+            v["state"]="ready"
+        return False
+    replace_files=store.mutate(id,edit)
+    if replace_files:
+        store.delete_prefix(f"raw/{id}/")
+    return store.get(id)
+
+
+def delete_history(store,id,run_id):
+    def remove(v):
+        if v["state"] in ("queued","running") and v.get("job") and time.time()-v["job"]["updated"]<7200:
+            raise Conflict("Phiên bản đang có một job.")
+        idx=next((i for i,h in enumerate(v["history"]) if h["id"]==run_id),None)
+        if idx is None:
+            raise KeyError(run_id)
+        removed=v["history"].pop(idx)
+        if v["latest"]==removed["key"]:
+            v["latest"]=next((h["key"] for h in reversed(v["history"]) if h["kind"]=="score"),None)
+        if v["profile"]==removed["key"]:
+            v["profile"]=next((h["key"] for h in reversed(v["history"]) if h["kind"]=="profile"),None)
+        return removed["key"]
+    key=store.mutate(id,remove)
+    store.delete(key)
+    return store.get(id)
+
+
+def delete_version(store,id):
+    v=store.get(id)
+    if v["state"] in ("queued","running") and v.get("job") and time.time()-v["job"]["updated"]<7200:
+        raise Conflict("Phiên bản đang có một job.")
+    store.delete_version(id)
 
 
 def item(store,id,index):
@@ -139,16 +205,18 @@ def execute(store,id,run_id):
                     if path.stat().st_size!=f["size"]:
                         raise ValueError("Tệp thay đổi so với manifest.")
                     paths.append(path); manifest.append({**f,"sha256":sha(path)})
-                files=expand(paths,expanded)
+                documents=[]
+                files=expand(paths,expanded,documentation=documents)
                 sheets=v.get("sheets",[]); field=v.get("json_field","")
-                prepared=prepare(files,folder/"tables",sheets,field)
-                data=profile(files,folder,prepared=prepared)
+                engine=os.getenv("PROFILE_ENGINE","duckdb")
+                prepared=prepare(files,folder/"tables",sheets,field,native_duckdb=(engine=="duckdb"))
+                data=profile(files,folder,engine=engine,prepared=prepared)
                 data["source_verification"]=verify(v.get("source_url",""),prepared,folder/"reference",v.get("comparison_key",""),sheets,field)
                 evidence={r["name"]:r for r in data["source_verification"]["files"]}
                 for table in data["tables"]:
                     table["source_evidence"]=evidence.get(table["name"],{})
-                data.update(manifest=manifest,version=id,run=run_id,observed_at=time.time(),
-                            storage_controls=store.observed_controls())
+                data.update(manifest=manifest,documentation_files=documents,version=id,run=run_id,observed_at=time.time(),
+                            storage_controls=store.observed_controls(),storage_backend="gcs" if store.cloud else "local")
         else:
             form=store.read_json(job["form"])
             data=evaluate(store.read_json(job["profile"]),form)
@@ -175,7 +243,7 @@ def execute(store,id,run_id):
         return True
     except Exception as exc:
         logging.exception("Job failed: %s",run_id)
-        message=str(exc)[:400] if isinstance(exc,(ValueError,UnicodeError)) else "Không đọc được dữ liệu hoặc worker gặp lỗi. Kiểm tra CSV/ZIP và nhật ký job."
+        message=str(exc)[:800] if isinstance(exc,(ValueError,UnicodeError)) else f"Không đọc được dữ liệu hoặc worker gặp lỗi ({type(exc).__name__}: {str(exc)[:300]})."
         def fail(v):
             if v["job"]["lease"]==lease:
                 v.update(state="failed",error=message)
@@ -188,7 +256,11 @@ def compare(prior,current):
         form=data["evidence"]
         tables={name:{k:value for k,value in cfg.items() if k!="expected_sha"}
                 for name,cfg in form["tables"].items()}
-        return data["model"],form["purpose"],form["freshness"],tables
+        automatic_rules=tuple((key,rule["label"],rule["scope"])
+                              for key,dimension in data.get("automatic",{}).get("dimensions",{}).items()
+                              for rule in dimension["rules"] if not rule["na"])
+        return (data["model"],form["purpose"],form["freshness"],tables,form.get("domain",""),
+                form.get("manual_weights"),sorted(automatic_rules))
     comparable=policy(prior)==policy(current)
     a,b=prior["dataset"],current["dataset"]
     delta=round(b["score"]-a["score"],2) if comparable and None not in (a["score"],b["score"]) else None

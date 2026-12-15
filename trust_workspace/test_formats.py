@@ -13,7 +13,7 @@ from model import evaluate
 from profiling import expand,profile
 from sources import validate_url,verify
 from storage import Store
-from workflow import create,execute,queue,raw,uid
+from workflow import create,delete_history,delete_version,execute,queue,raw,uid,update_input
 
 
 class FormatTests(unittest.TestCase):
@@ -39,7 +39,12 @@ class FormatTests(unittest.TestCase):
         p=store.read_json(store.get(v["id"])["profile"])
         self.assertEqual([t["rows"] for t in p["tables"]],[1,2,1])
         self.assertEqual(p["source_verification"]["state"],"no_source")
-        self.assertEqual(len(evaluate(p,{})["tables"]),3)
+        self.assertEqual(p["documentation_files"],[{"name":"README.md","archive":"all.zip"}])
+        result=evaluate(p,{})
+        self.assertEqual(len(result["tables"]),3)
+        self.assertEqual(result["automatic"]["dimensions"]["documentation"]["score"],100)
+        p["documentation_files"]=[]
+        self.assertEqual(evaluate(p,{})["automatic"]["dimensions"]["documentation"]["score"],50)
 
     def test_direct_reference_and_equivalence(self):
         t=self.root/"orders.tsv";t.write_text("id\tcode\n2\t002\n1\t001\n")
@@ -77,8 +82,19 @@ class FormatTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_url(url)
         p=self.root/"bad.json";p.write_text('[{"nested":[1]}]')
-        with self.assertRaises(ValueError):
+        with self.assertRaises(ValueError) as ctx:
             prepare([p],self.root/"bad")
+        self.assertIn("nested",str(ctx.exception))
+        jl=self.root/"bad.jsonl";jl.write_text('{"a":1}\n{bad}\n')
+        with self.assertRaises(ValueError) as ctx2:
+            prepare([jl],self.root/"bad_jl")
+        self.assertIn("dòng 2",str(ctx2.exception))
+        zpath=self.root/"nested.zip"
+        with zipfile.ZipFile(zpath,"w") as z:
+            z.writestr("sub/a.csv","id\n1\n")
+        with self.assertRaises(ValueError) as ctx3:
+            expand([zpath],self.root/"exp")
+        self.assertIn("sub/a.csv",str(ctx3.exception))
 
     @unittest.skipUnless(importlib.util.find_spec("openpyxl"),"requires openpyxl")
     def test_excel_selection(self):
@@ -98,4 +114,38 @@ class FormatTests(unittest.TestCase):
             db.execute("COPY (SELECT '001' AS id) TO ? (FORMAT PARQUET)",[str(path)])
         p=profile([path],self.root,"duckdb")["tables"][0]
         self.assertEqual((p["name"],p["rows"]),("data.parquet",1))
+
+    def test_update_input_and_delete_history_and_version(self):
+        store=Store(self.root/"store_ops")
+        bad=b"id,id\n1,2\n"
+        v=create(store,"bad_data",[dict(name="a.csv",size=len(bad))])
+        store.put(raw(v["id"],"a.csv"),io.BytesIO(bad))
+        run1=uid()
+        queue(store,v["id"],"profile",run1)
+        with patch.dict(os.environ,PROFILE_ENGINE="sqlite"):
+            self.assertFalse(execute(store,v["id"],run1))
+        self.assertEqual(store.get(v["id"])["state"],"failed")
+        good=b"id,val\n1,10\n"
+        v=update_input(store,v["id"],"fixed_data",[dict(name="b.csv",size=len(good))])
+        self.assertEqual(v["state"],"uploading")
+        self.assertIsNone(store.blob_size(raw(v["id"],"a.csv")))
+        store.put(raw(v["id"],"b.csv"),io.BytesIO(good))
+        run2=uid()
+        queue(store,v["id"],"profile",run2)
+        with patch.dict(os.environ,PROFILE_ENGINE="sqlite"):
+            self.assertTrue(execute(store,v["id"],run2))
+        run3=uid()
+        queue(store,v["id"],"score",run3,{},store.get(v["id"])["profile"])
+        self.assertTrue(execute(store,v["id"],run3))
+        v=store.get(v["id"])
+        self.assertEqual(len(v["history"]),2)
+        score_key=v["latest"]
+        v=delete_history(store,v["id"],run3)
+        self.assertEqual(len(v["history"]),1)
+        self.assertIsNone(v["latest"])
+        self.assertIsNone(store.blob_size(score_key))
+        delete_version(store,v["id"])
+        with self.assertRaises(KeyError):
+            store.get(v["id"])
+        self.assertIsNone(store.blob_size(raw(v["id"],"b.csv")))
 
