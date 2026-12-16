@@ -167,13 +167,14 @@ function dimBars(dimensions) {
   const grid = node("div", undefined, "dim-bars");
   for (const d of Object.values(dimensions)) {
     if (d.rules && !d.rules.length) continue;
+    const score = d.score ?? d.automatic?.score ?? d.manual?.score;
     const item = node("div", undefined, "dim-bar-item");
     const head = node("div", undefined, "dim-bar-head");
     head.append(
       node("span", d.label, "dim-bar-name"),
-      node("span", d.score == null ? "Chưa đo" : fmt(d.score) + " đ", "dim-bar-val")
+      node("span", score == null ? "Chưa đo" : fmt(score) + " đ", "dim-bar-val")
     );
-    item.append(head, scoreBar(d.score));
+    item.append(head, scoreBar(score));
     grid.append(item);
   }
   return grid;
