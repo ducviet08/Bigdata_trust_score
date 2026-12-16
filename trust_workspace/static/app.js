@@ -847,7 +847,7 @@ function setIntakeMode(version = null) {
   } else {
     $("intakeEyebrow").textContent = "Tiếp nhận & Kiểm định";
     $("intakeTitle").textContent = "Tiếp nhận dữ liệu";
-    $("intakeLead").textContent = "Tải CSV, TSV, Parquet, Excel, JSON/JSONL hoặc ZIP của cùng một phiên bản. Hệ thống sẽ kiểm tra dữ liệu và thu thập metadata khi nhận đủ tệp.";
+    $("intakeLead").textContent = "Tải CSV, TSV, Parquet, Excel, JSON/JSONL hoặc ZIP của cùng một phiên bản. JSON object lồng được tách thành cột; mảng giữ nguyên dưới dạng JSON text.";
     $("submitUploadText").textContent = "Tải lên và phân tích";
     $("cancelEdit").hidden = true;
     $("files").required = true;

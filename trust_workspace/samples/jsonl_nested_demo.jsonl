@@ -1,0 +1,3 @@
+{"record_id":"SYN-001","name":"Nguyen An","address":{"province":"Ha Noi","district":"Ba Dinh"},"licenses":[{"type":"A1","valid":true},{"type":"B2","valid":false}]}
+{"record_id":"SYN-002","name":"Tran Binh","address":{"province":"Hue","district":"Phu Hoi"},"licenses":[]}
+{"record_id":"SYN-003","name":"Le Chi","address":{"province":"Da Nang"}}

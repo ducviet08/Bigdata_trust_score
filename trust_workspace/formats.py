@@ -14,6 +14,36 @@ LIMIT=int(os.getenv("MAX_FILE_BYTES",str(10*GIB)))
 TOTAL_LIMIT=int(os.getenv("MAX_TOTAL_BYTES",str(50*GIB)))
 JSON_LIMIT=int(os.getenv("MAX_JSON_BYTES",str(128*MIB)))
 EXCEL_UNZIP_LIMIT=int(os.getenv("MAX_EXCEL_UNZIP_BYTES",str(512*MIB)))
+JSON_DEPTH_LIMIT=int(os.getenv("MAX_JSON_DEPTH","32"))
+JSON_CELL_LIMIT=int(os.getenv("MAX_JSON_CELL_BYTES",str(4*MIB)))
+
+
+def _flatten_json_record(row, filename, record_number):
+    """Flatten objects to dotted paths; keep arrays as compact JSON text."""
+    flat={}
+    def walk(value, path, depth):
+        if depth>JSON_DEPTH_LIMIT:
+            raise ValueError(f"{filename}: bản ghi thứ {record_number} vượt độ sâu JSON tối đa {JSON_DEPTH_LIMIT}.")
+        if isinstance(value,dict) and value:
+            for key,child in value.items():
+                # Escape path separators so a literal key such as `a.b` cannot
+                # silently collide with the nested path a -> b.
+                part=str(key).replace("\\", "\\\\").replace(".", "\\.")
+                walk(child, f"{path}.{part}" if path else part, depth+1)
+            return
+        if isinstance(value,list) or isinstance(value,dict):
+            value=json.dumps(value,ensure_ascii=False,separators=(",",":"))
+        elif value is not None and not isinstance(value,(str,int,float,bool)):
+            raise ValueError(f"{filename}: bản ghi thứ {record_number} có giá trị JSON không hỗ trợ tại '{path}'.")
+        if path in flat:
+            raise ValueError(f"{filename}: bản ghi thứ {record_number} có tên cột lồng nhau bị trùng '{path}'.")
+        if len(path)>128:
+            raise ValueError(f"{filename}: tên cột sau khi làm phẳng vượt 128 ký tự tại '{path[:40]}…'.")
+        if isinstance(value,str) and len(value.encode("utf-8"))>JSON_CELL_LIMIT:
+            raise ValueError(f"{filename}: giá trị '{path}' ở bản ghi thứ {record_number} vượt {JSON_CELL_LIMIT//MIB} MiB.")
+        flat[path]=value
+    walk(row,"",0)
+    return flat
 
 
 def json_rows(path, field):
@@ -48,17 +78,14 @@ def json_rows(path, field):
     for idx,row in records():
         if not isinstance(row,dict):
             raise ValueError(f"{path.name}: bản ghi thứ {idx} không phải object JSON.")
-        nested=[k for k,val in row.items() if isinstance(val,(list,dict))]
-        if nested:
-            raise ValueError(f"{path.name}: bản ghi thứ {idx} có trường lồng nhau '{nested[0]}' (chỉ hỗ trợ giá trị phẳng/vô hướng).")
-        cols.update(dict.fromkeys(row))
+        cols.update(_flatten_json_record(row,path.name,idx))
         if len(cols)>MAX_COLUMNS:
             raise ValueError(f"{path.name}: bảng có hơn {MAX_COLUMNS} cột.")
     if not cols:
         raise ValueError(f"{path.name}: tệp JSON/JSONL không có dữ liệu.")
     yield list(cols)
-    for _,row in records():
-        yield [row.get(c) for c in cols]
+    for idx,row in records():
+        yield [ _flatten_json_record(row,path.name,idx).get(c) for c in cols ]
 
 
 def prepare(files,folder,sheets=(),field="",native_duckdb=False):

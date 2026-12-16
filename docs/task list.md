@@ -118,6 +118,7 @@ Vector, lý do chi tiết theo nghiệp vụ và nguồn tham khảo chính th�
 - [ ] Xác nhận validity bao gồm parse fail, out-of-domain, NaN/Infinity, ngày sai, dấu âm theo rule; báo tử số/mẫu số.
 - [ ] Xác nhận FK chỉ tính trên child key không null/blank, phân biệt missing parent table với 0% pass; mỗi quan hệ chỉ tính một lần trong dataset aggregate.
 - [ ] Kiểm thử bảng rỗng, chỉ header, thiếu cột, header trùng, cột nhiều kiểu, số 0 đầu, Unicode, CSV sai quote, JSONL sai dòng, Parquet/Excel/ZIP giới hạn.
+- [x] JSON/JSONL object lồng flatten thành cột đường dẫn; array giữ compact JSON text; kiểm thử số dòng/schema trên mẫu tổng hợp. Cần nghiệm thu chạy 100k JSONL trên DuckDB/worker tương tự GCP và đo resource.
 - [ ] Kiểm tra gợi ý key/relationship không được sử dụng cho điểm trước khi người dùng xác nhận.
 - **Nghiệm thu:** expected counts khớp độc lập với SQL/Python reference nhỏ; regression tests pass trên DuckDB (engine cloud) và SQLite nếu còn hỗ trợ; kết quả lưu phạm vi, count, rule version. Chỉ chạy test trên dữ liệu riêng tư đã được phép.
 
@@ -257,7 +258,7 @@ Rules-based là baseline và ưu tiên bắt buộc của nhóm trong giai đo�
 
 - [x] README gốc là cửa vào và hướng dẫn chạy Workspace duy nhất.
 - [ ] Hướng dẫn build, cấu hình local, deployment GCP hiện tại (project/region theo môi trường nhóm, không secret), IAP access, upload, scoring, exports, logs, retry/rollback.
-- [ ] Nêu yêu cầu dữ liệu/format/giới hạn và cách flatten JSON nested; cảnh báo PII; cách chuẩn bị Olist/data_100k.
+- [x] Ghi luồng format, giới hạn, flatten JSON nested, cách dùng array, cảnh báo PII và kết quả schema `data_100k` trong [luồng xử lý dữ liệu đầu vào](luồng%20xử%20lý%20dữ%20liệu%20đầu%20vào.md); cần xác nhận tải lớn end-to-end trên GCP.
 - [ ] Nêu công thức/coverage và từng giới hạn chín tiêu chí, ML/incident validation status.
 - [ ] README chỉ trích số liệu thực nghiệm có artifact/reproduction command/commit đi kèm; bỏ hoặc đánh dấu số liệu thuộc app cũ.
 - **Nghiệm thu:** thành viên khác làm fresh-start theo docs; đối chiếu các lệnh với image và deployment thật; không có stale/conflicting instruction.
