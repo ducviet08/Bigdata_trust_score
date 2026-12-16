@@ -260,6 +260,7 @@ def compare(prior,current):
                               for key,dimension in data.get("automatic",{}).get("dimensions",{}).items()
                               for rule in dimension["rules"] if not rule["na"])
         return (data["model"],form["purpose"],form["freshness"],tables,form.get("domain",""),
+                form.get("domain_description",""),
                 form.get("manual_weights"),sorted(automatic_rules))
     comparable=policy(prior)==policy(current)
     a,b=prior["dataset"],current["dataset"]

@@ -21,11 +21,13 @@ Execution ZIP ngày 03/12/2026 là lỗi dữ liệu thử cũ theo xác nhận 
 
 ### P0.1 — Hoàn tất hồ sơ domain rules-based (đang triển khai)
 
-- [~] UI yêu cầu chọn `finance_banking` hoặc `healthcare`; version và profile giữ lựa chọn.
-- [~] Scorer chọn vector trọng số theo domain, report lưu domain/policy/vector; so sánh lịch sử có xét domain và policy.
-- [ ] Xác minh bằng chạy thực tế rằng 9 chiều nhận đúng vector, tổng từng vector là 100%, domain chưa phân loại không được đánh dấu assessed.
-- [ ] Nhóm/giảng viên duyệt các baseline; trọng số hiện tại là giả thuyết prototype, không phải chuẩn pháp lý/ngành.
-- **Nghiệm thu:** lưu hai report thử hoặc JSON với domain/policy/vector đúng; xác nhận version/history cũ không bị sửa; đánh giá thiếu bằng chứng vẫn hiển thị provisional.
+- [x] UI cung cấp sáu domain hiện có và `other`; domain là lựa chọn bắt buộc khi chấm.
+- [x] `other` yêu cầu mô tả; API/model validate domain và mô tả trước khi chấm.
+- [x] Y tế, finance, commerce có vector đề xuất riêng; `public_data`, `research`, `iot` giữ vector cũ; `other` dùng baseline chung.
+- [x] Report giữ domain/vector/mô tả other; compare không coi domain hoặc mô tả other khác nhau là cùng policy.
+- [~] Backend unittest đã kiểm tra domain thiếu/invalid, từng vector, other thiếu/có mô tả, report/compare và tổng vector (16 tests pass trên DuckDB); cần kiểm tra thủ công giao diện trình duyệt trước nghiệm thu.
+- [ ] Nhóm/giảng viên duyệt các baseline; tỷ lệ hiện tại là giả thuyết prototype, không phải trọng số pháp lý/ngành.
+- **Nghiệm thu:** test/log và report thử theo từng domain; các kết quả thiếu evidence vẫn đúng coverage/provisional; history cũ còn đọc được.
 
 ### P0.2 — Chứng minh rules-based end-to-end
 
@@ -46,8 +48,8 @@ Execution ZIP ngày 03/12/2026 là lỗi dữ liệu thử cũ theo xác nhận 
 
 | Yêu cầu đề | Trạng thái repo khi rà | Việc cần để đóng | Bằng chứng nghiệm thu |
 |---|---|---|---|
-| Mô hình đa chiều 9 tiêu chí | `[~]` `model.py` có 9 chiều và baseline trọng số theo 2 domain; chưa nghiệm thu tính toán end-to-end | Chuẩn hóa đặc tả, nguồn evidence, trạng thái thiếu/N/A, versioning và validation | Rubric đã duyệt; test formula; kết quả lưu model/policy version |
-| Phân loại domain và policy theo ngành | `[~]` UI/API/version/profile đã có domain và trọng số baseline theo domain; chưa được kiểm chứng end-to-end hoặc duyệt nghiệp vụ | Kiểm chứng công thức, enum purpose, version hóa metadata policy đầy đủ và phê duyệt trọng số | UI/API/profile/report lưu đúng domain, vector và policy; history không so chéo domain như tương đương |
+| Mô hình đa chiều 9 tiêu chí | `[~]` `model.py` có 9 chiều; 4 có checks tự động, 5 chủ yếu dựa vào ratings người dùng; chưa nghiệm thu end-to-end | Chuẩn hóa đặc tả, nguồn evidence, trạng thái thiếu/N/A, versioning và validation | Rubric đã duyệt; test formula; report lưu model/domain/vector |
+| Phân loại domain và policy theo ngành | `[~]` UI/model có 6 domain cũ + `other` bắt buộc mô tả; domain chọn trong bước đánh giá, không nằm trong version/profile | Kiểm chứng UI/API/report/compare, duyệt ba vector mới; xem xét domain lưu tại version trong task riêng | Request/report giữ domain và vector; other thiếu mô tả bị chặn; history không so policy khác nhau |
 | Tính quality, provenance, freshness, security, governance | `[~]` Có profiling và evidence một phần | Hoàn chỉnh rules theo mục đích/dataset; tăng xác minh tự động; ghi rõ giới hạn | Golden dataset + báo cáo từng phép đo và evidence |
 | Tổng hợp score giải thích được | `[~]` Có score, coverage, detail và JSON | Kiểm thử công thức, đầu vào bất thường, trace weight và UI giải thích | Tính tay khớp report; lưu numerator/denominator/source/weights |
 | Phát hiện suy giảm đáng kể | `[~]` Có compare và threshold trong code/README | Kiểm thử cùng cấu hình, cấu hình khác, score drop, coverage drop, no baseline | Bộ scenario và log alert chính xác/không alert |
@@ -82,45 +84,31 @@ Execution ZIP ngày 03/12/2026 là lỗi dữ liệu thử cũ theo xác nhận 
 ### A3. Viết rubric chín chiều đã duyệt
 
 - [ ] Với mỗi check ghi câu hỏi nghiệp vụ, công thức, áp dụng cho bảng/dataset/platform, nguồn evidence, người chịu trách nhiệm, sample size, hạn evidence.
-- [ ] Chốt baseline trọng số theo domain (vector legacy 30/10/10/10/10/10/5/5/10 chỉ dành cho unclassified), nội bộ của Quality, ngưỡng sử dụng/cảnh báo và cách hiệu chỉnh.
+- [ ] Chốt baseline trọng số theo domain (baseline chung 30/10/10/10/10/10/5/5/10 áp dụng cho `other` và ba profile giữ nguyên), nội bộ của Quality, ngưỡng sử dụng/cảnh báo và cách hiệu chỉnh.
 - [ ] Chốt N/A theo mục đích. Ví dụ snapshot lịch sử có thể N/A về lịch cập nhật định kỳ nhưng vẫn ghi lý do; không mặc định mọi static data là tốt.
 - [ ] Phân biệt score (mức đạt trên phần đo được), coverage (trọng số đo được) và suitability/blocking (được dùng cho purpose nào).
 - **Nghiệm thu:** rubric được nhóm/giảng viên duyệt; dùng số mẫu tính tay để đối chiếu với code; lưu rationale của trọng số và ngưỡng.
 
-### A3.1. Bổ sung phân loại dữ liệu đầu vào và hồ sơ ngành (P0)
+### A3.1. Chọn domain và áp dụng hồ sơ ngành (P0)
 
-- [ ] Thêm `domain_profile` enum bắt buộc khi tạo version: `finance_banking`, `healthcare`, `unclassified`; không phân loại tự động từ tên file/cột/PII.
-- [ ] Tách `purpose` thành lựa chọn phù hợp domain, tối thiểu `risk_reporting`, `payment_operations`, `clinical_operations`, `research_historical`; cho phép mô tả bổ sung nhưng purpose chính phải là enum để so sánh run.
-- [ ] Lưu `domain_profile_id`, `domain_profile_version`, `purpose`, `weight_vector`, `rule_set_version`, actor/created_at/reason trong dataset version/evaluation; profile immutable theo version.
-- [ ] Xác định rõ “unclassified”: chặn chấm production cho tới chọn profile, hoặc dùng neutral profile với status provisional. Không âm thầm dùng weights ngành bất kỳ.
-- [ ] Chuyển các profile thành YAML/JSON có schema và validation; mỗi vector chứa đúng 9 dimension, không âm, tổng 100% (hoặc 1.0 thống nhất); sửa policy chỉ tạo version mới.
-- [ ] Thêm bước chọn domain/purpose vào intake UI và API; hiển thị profile/version được áp dụng trước khi bấm chấm; cho phép sửa bằng cách tạo evaluation version mới, không ghi đè history.
-- [ ] History comparison chỉ đánh dấu comparable nếu domain profile, purpose, model/rule version, policy weights, data scope và điều kiện coverage tương thích.
-- [ ] Thêm test profile selection, invalid/unknown profile, weights sum, policy version changes, comparison cross-domain; kiểm tra dashboard hiện domain và weights thực dùng.
-- **Nghiệm thu:** request → metadata → worker → score report → UI/history cùng ghi đúng domain/purpose/profile version; tài khoản/QA có thể xác nhận hai loại dữ liệu nhận hai vector khác nhau; audit lại được weights đã dùng cho kết quả cũ.
+- [x] Giữ mã `healthcare`, `finance`, `public_data`, `research`, `commerce`, `iot`; thêm `other`, không dùng giá trị rỗng/None làm profile.
+- [x] Bắt buộc chọn đúng một domain khi chấm; nếu `other`, bắt buộc mô tả tự do (giới hạn 1.000 ký tự); không tự suy domain từ dữ liệu.
+- [x] Báo cáo giữ domain, mô tả `other`, vector và model version; lịch sử không comparable khi domain/mô tả khác.
+- [x] Đổi baseline riêng cho `healthcare`, `finance`, `commerce`; giữ nguyên vectors của ba domain còn lại; mô tả chi tiết ở [domain profiles and weights](domain%20profiles%20and%20weights.md).
+- [~] API/model tests cover domain rỗng/sai, other rỗng/có mô tả, vectors, report/compare (16 tests pass); còn manual UI verification.
+- [ ] Xem xét lưu domain ở version intake thay vì chỉ evaluation form; hiện tại selection xảy ra trong bước Đánh giá.
+- [ ] Nhóm/giảng viên duyệt vector và sensitivity analysis; vector là proposed baseline, không phải luật/chuẩn ngành.
+- **Nghiệm thu:** domain selection bắt buộc ở UI và backend; mọi vector đúng 9 chiều/tổng 100%; report/history thể hiện lựa chọn; thay domain tạo result mới, không sửa report cũ.
 
-### A3.2. Baseline trọng số ngành đề xuất (cần phê duyệt/hiệu chỉnh)
+### A3.2. Baseline trọng số theo ngành (cần phê duyệt/hiệu chỉnh)
 
-Các vector sau là giả thuyết ban đầu cho rules-based prototype, không phải chuẩn pháp lý/ngành. [BCBS 239](https://www.bis.org/publ/bcbs239.htm) định hướng chất lượng, đầy đủ, kịp thời của dữ liệu báo cáo rủi ro ngân hàng; [HHS Security Rule](https://www.hhs.gov/hipaa/for-professionals/security/laws-regulations/index.html) mô tả bảo mật ePHI dựa trên confidentiality, integrity, availability và safeguards theo risk. Các tài liệu không đặt ra những con số dưới đây.
+Vector, lý do chi tiết theo nghiệp vụ và nguồn tham khảo chính thức được duy trì tại [domain profiles and weights](domain%20profiles%20and%20weights.md). BCBS/BIS định hướng quản trị risk data ngân hàng; HHS mô tả mục tiêu security của ePHI trong phạm vi HIPAA; GS1 đưa ra thực hành chất lượng dữ liệu sản phẩm/chuỗi cung ứng. Các nguồn này hỗ trợ chọn ưu tiên, **không quy định các con số phần trăm của project**.
 
-| Dimension (mã Workspace) | Finance – banking | Healthcare | Giải thích khác biệt |
-|---|---:|---:|---|
-| `quality` | 25% | 25% | Nền tảng ở cả hai ngành; lỗi trường, khóa hay tính hợp lệ làm sai downstream decisions. |
-| `lineage` | 10% | 10% | Cần truy vết nguồn/biến đổi trong audit, đối soát và tái lập. |
-| `provenance` | 10% | 10% | Cần nguồn và snapshot có định danh; hash không tự chứng minh publisher identity. |
-| `freshness` | **15%** | 10% | Banking risk/reporting thường nhạy với cut-off và hạn báo cáo; health cũng quan trọng nhưng thay đổi mạnh theo clinical vs historical use. |
-| `security` | 10% | **15%** | Ưu tiên cao hơn trong baseline healthcare do rủi ro lộ/đổi/mất khả dụng thông tin sức khỏe nhạy cảm; không phải “HIPAA weight”. |
-| `access` | 10% | 10% | Cả hai cần least-privilege/policy alignment; cần kiểm tra quyền thực tế, không chỉ attestation. |
-| `ownership` | 5% | 5% | Trách nhiệm quản trị cần rõ nhưng không đủ để chứng minh data quality hoặc control effectiveness. |
-| `documentation` | 5% | 5% | Cần codebook/định nghĩa/giới hạn để dùng đúng; phải đo khớp schema, không chỉ có URL tài liệu. |
-| `incidents` | 10% | 10% | Lịch sử sự cố hỗ trợ phát hiện rủi ro và đánh giá model; cần sổ xác nhận đủ thời kỳ. |
-| **Tổng** | **100%** | **100%** | |
-
-- [ ] Nhóm và giảng viên duyệt vector; ghi người duyệt, ngày và lý do. Nếu chưa có bằng chứng hiệu chỉnh, gắn nhãn `proposed baseline`.
-- [ ] Viết sensitivity analysis: thay một weight ±5 điểm phần trăm (bù từ dimension khác) xem thứ hạng/khuyến nghị dataset đổi thế nào.
-- [ ] Thử profile theo purpose; nếu `clinical_operations` cần freshness cao hơn `research_historical`, định nghĩa version/context-specific weights hoặc rule applicability có giải thích. Không để một profile healthcare bao trùm hết các use case như nhau mà không nêu caveat.
-- [ ] Chốt tiêu chí hiệu chỉnh về sau: expert elicitation + known incidents + cost of false pass/false alert + sensitivity; tránh fit weights trên cùng tập test dùng để báo cáo.
-- **Nghiệm thu:** cả hai vectors cộng 100%; config version hóa; sensitivity table và rationale trong report; dashboard/report cho biết profile và weights; người dùng có thể giải thích từng chênh lệch.
+- [ ] Nhóm và giảng viên duyệt ba vector y tế/finance/commerce; ghi người duyệt, ngày, version và lý do. Giữ nhãn `proposed baseline` đến khi được duyệt.
+- [ ] Làm sensitivity analysis ±5 điểm phần trăm (bù các chiều khác để tổng vẫn 100%) và ghi dataset/ranking nào thay đổi.
+- [ ] Xem xét purpose-specific profiles: clinical operations so với nghiên cứu lịch sử; product catalog so với giao dịch/customer/payment data.
+- [ ] Chốt cách hiệu chỉnh tương lai bằng expert review, incident evidence và chi phí false pass/false alert; không fit vào tập test rồi báo cáo cùng tập đó.
+- **Nghiệm thu:** vector cộng 100%, rationale có nguồn, có biên bản duyệt và sensitivity table; UI/report hiển thị đúng vector/version.
 
 ### A4. Kiểm định Quality và profiling
 
@@ -147,7 +135,7 @@ Các vector sau là giả thuyết ban đầu cho rules-based prototype, không 
 
 - [ ] **Lineage:** ghi source/input IDs → transforms/jobs → output/profile IDs, run ID, code/model version; nhập upstream evidence có reference và verification state.
 - [ ] **Provenance:** tách URL được khai báo, metadata lấy được, snapshot nhận dạng, checksum khớp, publisher identity xác thực. Không suy ra trust publisher chỉ từ URL hoặc hash.
-- [ ] **Freshness:** cấu hình business timestamp + schedule/SLA + timezone; tính độ trễ theo observed time; kiểm tra null/future/out-of-order; snapshot static N/A có lý do. Code hiện đang dùng counts nhập tay, nên hoàn thiện trước khi khẳng định tự động.
+- [ ] **Freshness:** cấu hình business timestamp + schedule/SLA + timezone; tính độ trễ theo observed time; kiểm tra null/future/out-of-order; snapshot static N/A có lý do. Hiện code chỉ cho điểm người dùng theo nhãn metadata, chưa tính SLA từ timestamp/các số đếm.
 - [ ] **Security:** chốt checklist controls theo phạm vi (GCS bucket, encryption, public access, retention…); trạng thái unobservable/permission denied là unknown, evidence có tuổi/hạn.
 - [ ] **Access compliance:** cấu hình role-resource-action; kiểm tra quyền trực tiếp và inherited nếu API cho phép; test member allowed và unauthorized denied. Hiện kiểm tra public binding hẹp không tương đương kiểm toán quyền toàn diện.
 - [ ] **Ownership:** owner/steward, liên hệ, ngày xác nhận, nguồn xác thực/registry; empty/invalid/inactive owner không được coi là pass.
@@ -155,9 +143,9 @@ Các vector sau là giả thuyết ban đầu cho rules-based prototype, không 
 - [ ] **Incident history:** chuẩn hóa incident ID, dataset scope, occurred_at, known_at, severity, open/resolved, resolution; xác nhận registry coverage và cửa sổ thời gian.
 - **Nghiệm thu cho từng tiêu chí:** có case PASS, FAIL, UNKNOWN, STALE (nếu áp dụng), N/A; report nêu nguồn và thời gian evidence; test score/coverage expected.
 
-### A7. Sửa và xác minh incident formula (P0)
+### A7. Xây và xác minh incident scoring (P0)
 
-- [ ] Đối chiếu công thức code với README/spec. Code hiện tính penalty từ counts/severity và open count nhưng chưa lọc incident list theo 90 ngày; chọn một định nghĩa chính thức và áp dụng nhất quán.
+- [ ] Chốt công thức với README/spec. Hiện `model.py` chỉ dùng rating thủ công cho nhãn incident; các trường count/severity/open được validate nhưng chưa tham gia điểm. Không có incident register/window 90 ngày được tính tự động.
 - [ ] Tính penalty chỉ từ incident records đủ thông tin, theo cửa sổ đã chốt; áp dụng severity/resolution/open multiplier theo rubric; idempotency/chống trùng ID.
 - [ ] Xác nhận `register_complete` đúng nghĩa: nguồn bao phủ đầy đủ kỳ/scope, không chỉ do người nộp tích checkbox.
 - [ ] Test incident tại ranh giới cửa sổ, trước/sau snapshot time, known_at tương lai, resolved/open, duplicate ID, missing register, severity boundary.
@@ -362,4 +350,4 @@ Chỉ kết luận dự án đáp ứng đầy đủ yêu cầu sau khi tất c�
 - [ ] README build/deploy/configuration/operation/usage khớp deployment thực và có rollback/troubleshooting.
 - [ ] Đặc tả, LaTeX 20+ trang, PDF và PPTX được lưu, build/review và cùng mô tả đúng một phiên bản sản phẩm.
 - [ ] Lần nghiệm thu cuối ghi ngày, commit/image digest, engine, dataset version, run IDs, test logs và người review.
-- [ ] Domain classification và versioned weights được nghiệm thu: healthcare và finance/banking chọn đúng profiles; unknown domain không tự nhận profile; lịch sử lưu nguyên vector đã dùng.
+- [ ] Domain classification và versioned weights được nghiệm thu: cả ba profile mới và bốn lựa chọn giữ baseline (gồm `other`) được kiểm chứng; domain thiếu/sai bị chặn; report/history lưu đúng domain, mô tả other và vector.

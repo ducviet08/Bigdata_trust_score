@@ -4,6 +4,8 @@
 
 > Tài liệu này giữ lại yêu cầu môn học và rubric. Phần công nghệ/kiến trúc bên dưới là thiết kế nền, không phải hướng dẫn chạy deployment hiện tại. Ứng dụng đang dùng duy nhất là `trust_workspace/`; xem [README Workspace](trust_workspace/README.md) và [sơ đồ kiến trúc hiện tại](docs/sơ%20đồ%20luồng%20kiến%20trúc%20dự%20án.md).
 
+> Profile domain và vector đang đề xuất/triển khai trong Workspace được ghi riêng ở [Domain profiles và trọng số](docs/domain%20profiles%20and%20weights.md). Các tỷ lệ theo domain là baseline của project, không được suy ra như con số bắt buộc từ BCBS 239, HIPAA hay GS1.
+
 ## 1. Ý tưởng và phạm vi
 
 Người dùng nộp một bộ dữ liệu gồm nhiều bảng. Hệ thống lưu bản gốc theo phiên bản, tự thu thập metadata và bằng chứng có thể đo, sau đó tạo biểu mẫu hỏi những thông tin còn thiếu. Từ cùng một phiên bản, hệ thống tính và giải thích điểm từng bảng, kiểm tra quan hệ liên bảng, rồi ước tính mức tin cậy của toàn bộ dataset cho mục đích đã chọn.
@@ -35,6 +37,8 @@ flowchart TD
 ## 3. Bằng chứng và công thức cho chín tiêu chí
 
 Các tỷ lệ nằm trong khoảng 0–1 và nhân 100 khi quy đổi sang điểm. Với nhiều quy tắc trong một nhóm, lấy trung bình có trọng số theo cấu hình cấp phù hợp. Các mục chưa xác minh góp vào mẫu số độ bao phủ. Các mục có bằng chứng vi phạm nhận điểm 0 hoặc điểm theo tỷ lệ đạt.
+
+Vector trong bảng dưới là baseline chung/khởi đầu của rubric. Trong Workspace hiện tại, ba domain `healthcare`, `finance`, `commerce` có vector riêng, còn `public_data`, `research`, `iot` giữ vector hiện có; `other` dùng baseline chung và bắt buộc mô tả. Xem [Domain profiles và trọng số](docs/domain%20profiles%20and%20weights.md); các tỷ lệ theo domain là đề xuất của project, không do tài liệu tham khảo quy định.
 
 | Tiêu chí và trọng số | Tự thu thập | Người dùng khai báo hoặc xác nhận | Cách tính |
 |---|---|---|---|

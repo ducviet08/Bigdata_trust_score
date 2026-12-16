@@ -28,7 +28,7 @@ Nếu máy chưa có Docker, có thể dùng Python 3.11 trở lên với Tornad
 
 1. Chọn **Phiên bản mới**, đặt tên dataset, chọn các bảng hoặc một ZIP, bấm **Tải lên và phân tích**. Dùng cùng tên dataset cho các phiên bản cần so sánh. Tệp có tên riêng biệt, ở gốc ZIP, UTF-8, dấu phẩy, tối đa 192 MiB/tệp, 640 MiB tổng, 32 bảng và 128 cột/bảng. Upload dở có thể chọn lại bộ tệp để tiếp tục các tệp chưa hoàn tất.
 2. Xem **Metadata**: schema, kiểu gợi ý từ mẫu, số dòng, số thiếu, số giá trị phân biệt, dòng trùng, SHA-256 và quan hệ đã đo. Các quy tắc Olist nhận dạng theo tên CSV chuẩn. Với bảng khác, hệ thống tìm ứng viên liên bảng qua cột cùng tên kết thúc bằng `_id`, có giá trị lặp ở bảng con và duy nhất ở bảng cha. Người dùng xác nhận trước khi đưa vào điểm. Lần chạy đầu có thể cần vài phút với bộ Olist đầy đủ.
-3. Trong **Đánh giá**, mở danh sách **Lĩnh vực** để chọn một trong sáu lĩnh vực hoặc **None**. Mỗi lựa chọn có bộ trọng số cố định cho 9 tiêu chí. Nhập điểm từ 0 đến 100 cho từng nhãn metadata của phần người dùng. Điểm tự động nằm bên dưới biểu mẫu. Có thể xác nhận khóa chính từng bảng để áp dụng điều kiện chặn.
+3. Trong **Đánh giá**, bắt buộc chọn một **Lĩnh vực**: Y tế, Tài chính/ngân hàng, Dữ liệu công, Nghiên cứu, Thương mại/bán lẻ, IoT/cảm biến hoặc Khác. Khi chọn **Khác**, nhập mô tả lĩnh vực; server cũng từ chối request thiếu lựa chọn/mô tả. Y tế, Tài chính và Thương mại có bộ trọng số đề xuất riêng; các domain khác giữ vector hiện tại, còn Khác dùng baseline chung hiện tại. Nhập điểm từ 0 đến 100 cho từng nhãn metadata của phần người dùng. Điểm tự động nằm bên dưới biểu mẫu. Có thể xác nhận khóa chính từng bảng để áp dụng điều kiện chặn. Xem [tài liệu domain và trọng số](../docs/domain%20profiles%20and%20weights.md) để đọc rationale.
 4. Bấm **Lưu đánh giá và tính điểm**. Có thể lưu khi còn thiếu điểm và bổ sung sau. Dùng **Lịch sử** để xem và tải kết quả cũ. **Chạy lại profiling** đo lại dữ liệu, còn chấm lại từ biểu mẫu tái sử dụng profile. Lỗi job hiển thị trên phiên bản. Giao diện lưu tối đa 100 lần chạy thành công gần nhất mỗi phiên bản, tệp kết quả vẫn nằm trong kho.
 5. Kết quả có thay đổi so với lần trước khi cấu hình tương thích. Hệ thống cảnh báo khi điểm giảm từ 5 điểm cùng độ bao phủ hoặc độ bao phủ giảm từ 10 điểm phần trăm. Đây là ngưỡng thử nghiệm.
 
@@ -42,9 +42,9 @@ SHA-256 tự động đối chiếu tệp có tên tương ứng. Khi cùng tên
 
 ## Cách đọc điểm
 
-Với **None**, điểm tự động chiếm **55%** và điểm người dùng chiếm **45%**. Trọng số từng tiêu chí được chia đều cho các nhãn metadata áp dụng. Nếu nhãn tự động được kiểm tra ở nhiều bảng, các bảng áp dụng chia đều phần trọng số của nhãn đó. Ví dụ, **None** dành 10% tổng điểm cho Tuân thủ truy cập, gồm 5% cho quyền công khai và 5% cho giấy phép. Biểu mẫu đánh giá hiển thị bộ trọng số sau khi chọn lĩnh vực.
+Với domain **Khác**, phần điểm tự động chiếm **55%**, phần người dùng chiếm **45%** theo baseline hiện tại. Tỷ lệ này thay đổi theo domain và được hiển thị sau khi chọn. Trọng số từng tiêu chí được chia đều cho các nhãn metadata áp dụng. Nếu nhãn tự động được kiểm tra ở nhiều bảng, các bảng áp dụng chia đều phần trọng số của nhãn đó. Ví dụ, baseline Khác dành 10% tổng điểm cho Tuân thủ truy cập, gồm 5% cho quyền công khai và 5% cho giấy phép. Các vector domain đầy đủ và lý do chọn nằm trong tài liệu domain.
 
-| Tiêu chí | Trọng số None | Phần đánh giá | Metadata hoặc bằng chứng |
+| Tiêu chí | Trọng số baseline Khác | Phần đánh giá | Metadata hoặc bằng chứng |
 |---|---:|---|---|
 | Chất lượng | 30% | Tự động | Ô có giá trị, dòng phân biệt, quy tắc miền, khóa Olist và quan hệ đã đo |
 | Lineage | 10% | Tự động | Manifest gắn với phiên bản và lần profiling |

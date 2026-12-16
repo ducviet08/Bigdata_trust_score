@@ -40,11 +40,12 @@ class FormatTests(unittest.TestCase):
         self.assertEqual([t["rows"] for t in p["tables"]],[1,2,1])
         self.assertEqual(p["source_verification"]["state"],"no_source")
         self.assertEqual(p["documentation_files"],[{"name":"README.md","archive":"all.zip"}])
-        result=evaluate(p,{})
+        other={"domain":"other","domain_description":"Giáo dục"}
+        result=evaluate(p,other)
         self.assertEqual(len(result["tables"]),3)
         self.assertEqual(result["automatic"]["dimensions"]["documentation"]["score"],100)
         p["documentation_files"]=[]
-        self.assertEqual(evaluate(p,{})["automatic"]["dimensions"]["documentation"]["score"],50)
+        self.assertEqual(evaluate(p,other)["automatic"]["dimensions"]["documentation"]["score"],50)
 
     def test_direct_reference_and_equivalence(self):
         t=self.root/"orders.tsv";t.write_text("id\tcode\n2\t002\n1\t001\n")
@@ -135,7 +136,8 @@ class FormatTests(unittest.TestCase):
         with patch.dict(os.environ,PROFILE_ENGINE="sqlite"):
             self.assertTrue(execute(store,v["id"],run2))
         run3=uid()
-        queue(store,v["id"],"score",run3,{},store.get(v["id"])["profile"])
+        queue(store,v["id"],"score",run3,{"domain":"other","domain_description":"Kiểm thử"},
+              store.get(v["id"])["profile"])
         self.assertTrue(execute(store,v["id"],run3))
         v=store.get(v["id"])
         self.assertEqual(len(v["history"]),2)

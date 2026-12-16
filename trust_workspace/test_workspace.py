@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from tornado.testing import AsyncHTTPTestCase
 
-from model import AUTOMATIC, MANUAL, METADATA_LABELS, evaluate
+from model import AUTOMATIC, MANUAL, METADATA_LABELS, WEIGHTS, evaluate
 from profiling import expand, profile
 from server import application
 from storage import Store
@@ -65,15 +65,29 @@ class ApiTests(AsyncHTTPTestCase):
         self.assertTrue(p["automatic"]["complete"])
         self.assertEqual(set(p["automatic"]["dimensions"]),set(AUTOMATIC))
         self.assertEqual(set(p["manual_criteria"]),set(MANUAL))
-        expected_shares={"healthcare":50,"finance":60,"public_data":60,"research":75,
-                         "commerce":45,"iot":50}
+        expected_shares={"healthcare":50,"finance":55,"public_data":60,"research":75,
+                         "commerce":50,"iot":50,"other":55}
         self.assertEqual({key:d["automatic_share"] for key,d in p["domains"].items()},expected_shares)
         self.assertTrue(all(sum(d["weights"].values())==100 for d in p["domains"].values()))
         default_weights=dict(quality=30,lineage=10,provenance=10,freshness=10,security=10,
                              access=10,ownership=5,documentation=5,incidents=10)
-        self.assertEqual(p["default_domain"]["weights"],default_weights)
+        self.assertEqual(p["domains"]["other"]["weights"],default_weights)
         self.assertEqual(p["default_domain"]["automatic_share"],55)
-        form={"freshness":"static","tables":{ORDERS:{"key":"@olist","required":["order_id"]},ITEMS:{"check_refs":True}}}
+        self.assertEqual(p["domains"]["healthcare"]["weights"],dict(zip(
+            WEIGHTS,(25,10,10,10,15,15,5,5,5),strict=True)))
+        self.assertEqual(p["domains"]["finance"]["weights"],dict(zip(
+            WEIGHTS,(25,15,10,15,10,10,5,5,5),strict=True)))
+        self.assertEqual(p["domains"]["commerce"]["weights"],dict(zip(
+            WEIGHTS,(25,10,10,15,10,10,5,5,10),strict=True)))
+        for key,vector in {
+            "public_data":(25,10,20,15,5,5,10,5,5),
+            "research":(30,15,20,5,5,5,5,10,5),
+            "iot":(30,10,5,25,5,5,5,5,10),
+            "other":(30,10,10,10,10,10,5,5,10),
+        }.items():
+            self.assertEqual(p["domains"][key]["weights"],dict(zip(WEIGHTS,vector,strict=True)))
+        form={"domain":"other","domain_description":"Giáo dục","freshness":"static",
+              "tables":{ORDERS:{"key":"@olist","required":["order_id"]},ITEMS:{"check_refs":True}}}
         handle=self.req(base)["profile"]
         def score(form):
             run=uid()
@@ -81,6 +95,8 @@ class ApiTests(AsyncHTTPTestCase):
             self.assertTrue(execute(self.store,v["id"],run))
             return self.req(base+"/results/"+run)
         first=score(form)
+        self.assertEqual(first["weighting"]["domain"],"other")
+        self.assertEqual(first["weighting"]["domain_description"],"Giáo dục")
         self.assertEqual(first["status"],"blocked")
         self.assertEqual(len(first["dataset"]["dimensions"]),9)
         self.assertIsNone(first["dataset"]["score"])
@@ -113,6 +129,9 @@ class ApiTests(AsyncHTTPTestCase):
         self.assertTrue(weighted["comparison"]["comparable"])
         self.assertEqual(weighted["evidence"]["manual_weights"],{key:default_weights[key] for key in MANUAL})
         self.assertEqual(weighted["automatic"],p["domain_automatic"])
+        custom={**form,"domain":"other","domain_description":"Một lĩnh vực khác"}
+        changed_context=score(custom)
+        self.assertFalse(changed_context["comparison"]["comparable"])
         del form["label_ratings"]["access"]["license"]
         incomplete=score(form)
         self.assertEqual(incomplete["manual"]["dimensions"]["access"]["coverage"],50)
@@ -123,17 +142,17 @@ class ApiTests(AsyncHTTPTestCase):
         del form["label_ratings"]
         form.update(domain="finance",ratings={key:40 for key in MANUAL})
         finance=score(form)
-        self.assertEqual(finance["weighting"]["automatic_share"],60)
-        self.assertEqual(finance["weighting"]["manual_share"],40)
-        self.assertEqual(finance["weighting"]["criteria"]["lineage"],20)
+        self.assertEqual(finance["weighting"]["automatic_share"],55)
+        self.assertEqual(finance["weighting"]["manual_share"],45)
+        self.assertEqual(finance["weighting"]["criteria"]["lineage"],15)
         self.assertEqual(finance["evidence"]["manual_weights"]["access"],10)
-        self.assertEqual(finance["dataset"]["score"],round(finance["automatic"]["score"]*.6+40*.4,2))
+        self.assertEqual(finance["dataset"]["score"],round(finance["automatic"]["score"]*.55+40*.45,2))
         self.assertFalse(finance["comparison"]["comparable"])
         form["label_ratings"]={key:dict.fromkeys(labels,40) for key,labels in METADATA_LABELS.items()}
         form["label_ratings"]["access"]={"bucket_iam":20,"license":80}
         labeled=score(form)
         self.assertEqual(labeled["manual"]["dimensions"]["access"]["score"],50)
-        self.assertEqual(labeled["manual"]["score"],42.5)
+        self.assertEqual(labeled["manual"]["score"],42.22)
         active=labeled["automatic"]["dimensions"]["quality"]["rules"]
         by_label={}
         for rule in active:
@@ -164,7 +183,8 @@ class WorkerTests(unittest.TestCase):
     def test_foreign_key_failure_reduces_dataset_score(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
-            forms={"tables":{"person.csv":{"key":"person_id"},"events.csv":{"check_refs":True}}}
+            forms={"domain":"other","domain_description":"Kiểm thử",
+                   "tables":{"person.csv":{"key":"person_id"},"events.csv":{"check_refs":True}}}
             def measure(folder, child):
                 folder.mkdir()
                 a=folder/"person.csv"; b=folder/"events.csv"
@@ -185,7 +205,7 @@ class WorkerTests(unittest.TestCase):
             data=profile([path],root,os.getenv("TEST_ENGINE","sqlite"))
             data.update(version="v",run="r",manifest=[{"sha256":"recorded"}],
                         source_verification={"url":"https://example.org/rows.csv"})
-            form={"ratings":{key:100 for key in MANUAL}}
+            form={"domain":"other","domain_description":"Kiểm thử","ratings":{key:100 for key in MANUAL}}
             missing=evaluate(data,form)
             self.assertIsNone(missing["dataset"]["score"])
             self.assertLess(missing["automatic"]["coverage"],100)
@@ -204,12 +224,16 @@ class WorkerTests(unittest.TestCase):
             rule=data["tables"][0]["validity"][0]
             self.assertEqual((rule["passed"],rule["total"]),(1,3))
             with self.assertRaises(ValueError):
-                evaluate(data,{"access":{"state":"pass","ref":""}})
+                evaluate(data,{"domain":"other","domain_description":"Kiểm thử","access":{"state":"pass","ref":""}})
             with self.assertRaises(ValueError):
-                evaluate(data,{"minor":1,"open_minor":2})
+                evaluate(data,{"domain":"other","domain_description":"Kiểm thử","minor":1,"open_minor":2})
         for ratings in ({"quality":101},{"quality":True},{"unknown":50}):
             with self.assertRaises(ValueError):
-                evaluate(data,{"ratings":ratings})
+                evaluate(data,{"domain":"other","domain_description":"Kiểm thử","ratings":ratings})
+        for form in ({"domain":"other"},{"domain":""},{"domain":"unknown"},
+                     {"domain_description":"Không có domain"}):
+            with self.assertRaises(ValueError):
+                evaluate(data,form)
 
     def test_bad_zip_is_rejected_and_raw_is_preserved(self):
         with tempfile.TemporaryDirectory() as t:
@@ -231,7 +255,8 @@ class WorkerTests(unittest.TestCase):
             root=Path(t)
             p=root/"table.csv"; p.write_text("id,x\n",encoding="utf-8")
             data=profile([p],root,os.getenv("TEST_ENGINE","sqlite"))
-            ev=evaluate(data,{"tables":{"table.csv":{"key":"id","required":["x"]}}})
+            ev=evaluate(data,{"domain":"other","domain_description":"Kiểm thử",
+                              "tables":{"table.csv":{"key":"id","required":["x"]}}})
             self.assertIsNone(ev["tables"]["table.csv"]["dimensions"]["quality"]["score"])
 
     def test_immutable_upload_and_concurrent_queue(self):

@@ -3,7 +3,7 @@ import math
 import re
 from collections import Counter
 
-VERSION = "7.0"
+VERSION = "8.0"
 WEIGHTS = {"quality":30,"lineage":10,"provenance":10,"freshness":10,"security":10,
            "access":10,"ownership":5,"documentation":5,"incidents":10}
 LABELS = dict(zip(WEIGHTS, ["Chất lượng","Lineage","Nguồn gốc","Độ mới","Bảo mật",
@@ -17,22 +17,27 @@ METADATA_LABELS = {
     "ownership":{"publisher":"Đơn vị phát hành","owner_contact":"Chủ sở hữu và kênh liên hệ"},
     "incidents":{"incident_tables":"Bảng liên quan đến sự cố"},
 }
-DEFAULT_DOMAIN = dict(label="None",weights=WEIGHTS)
 DOMAINS = {
-    key:dict(label=label,weights=dict(zip(WEIGHTS,weights,strict=True)))
-    for key,label,weights in (
-        ("healthcare","Y tế",(25,10,10,5,15,20,5,5,5)),
-        ("finance","Tài chính",(25,20,10,10,10,10,5,5,5)),
-        ("public_data","Dữ liệu công",(25,10,20,15,5,5,10,5,5)),
-        ("research","Nghiên cứu",(30,15,20,5,5,5,5,10,5)),
-        ("commerce","TMĐT, marketing",(30,5,5,20,10,15,5,5,5)),
-        ("iot","IoT, cảm biến",(30,10,5,25,5,5,5,5,10)),
-    )
+    "healthcare":dict(label="Y tế",weights=dict(zip(WEIGHTS,(25,10,10,10,15,15,5,5,5),strict=True)),
+                      description="Ưu tiên chất lượng dữ liệu, bảo mật và quyền truy cập phù hợp vì dữ liệu có thể ảnh hưởng đến chăm sóc và chứa thông tin sức khỏe nhạy cảm."),
+    "finance":dict(label="Tài chính / ngân hàng",weights=dict(zip(WEIGHTS,(25,15,10,15,10,10,5,5,5),strict=True)),
+                   description="Ưu tiên chất lượng, lineage và freshness để dữ liệu rủi ro có thể được tổng hợp, truy vết và cung cấp kịp thời."),
+    "public_data":dict(label="Dữ liệu công",weights=dict(zip(WEIGHTS,(25,10,20,15,5,5,10,5,5),strict=True)),
+                       description="Giữ nguyên baseline hiện tại của domain này."),
+    "research":dict(label="Nghiên cứu",weights=dict(zip(WEIGHTS,(30,15,20,5,5,5,5,10,5),strict=True)),
+                    description="Giữ nguyên baseline hiện tại của domain này."),
+    "commerce":dict(label="Thương mại / bán lẻ",weights=dict(zip(WEIGHTS,(25,10,10,15,10,10,5,5,10),strict=True)),
+                    description="Ưu tiên chất lượng thông tin sản phẩm/giao dịch và freshness của giá, tồn kho, đơn hàng; vẫn giữ trọng số cho access, security và sự cố."),
+    "iot":dict(label="IoT / cảm biến",weights=dict(zip(WEIGHTS,(30,10,5,25,5,5,5,5,10),strict=True)),
+               description="Giữ nguyên baseline hiện tại của domain này."),
+    "other":dict(label="Khác (mô tả thêm)",weights=dict(WEIGHTS),
+                 description="Dùng baseline trung tính hiện tại; mô tả domain để người đọc hiểu bối cảnh. Baseline này chưa được hiệu chỉnh cho ngành cụ thể."),
 }
+DEFAULT_DOMAIN = DOMAINS["other"]
 FIELDS = {"source","snapshot","owner","contact","owner_review","source_verified","upstream",
           "security","access","docs","freshness","fresh_due","fresh_ontime","incident_log",
           "minor","medium","severe","open_minor","open_medium","open_severe","tables","purpose",
-          "ratings","manual_weights","domain","label_ratings"}
+          "ratings","manual_weights","domain","domain_description","label_ratings"}
 ATTEST = ("owner_review","source_verified","upstream","security","access","docs","incident_log")
 
 
@@ -72,11 +77,18 @@ def validate(form, profile):
             raise ValueError(f"{LABELS[key]}: điểm tự đánh giá phải nằm trong khoảng 0–100.")
         if key in MANUAL:
             out["ratings"][key] = rating
-    domain = form.get("domain","")
-    if not isinstance(domain,str) or (domain and domain not in DOMAINS):
+    domain = form.get("domain")
+    if not isinstance(domain,str) or domain not in DOMAINS:
         raise ValueError("Lĩnh vực đánh giá không hợp lệ.")
+    domain_description=form.get("domain_description","")
+    if not isinstance(domain_description,str) or len(domain_description)>1000:
+        raise ValueError("Mô tả lĩnh vực không hợp lệ hoặc quá dài.")
+    domain_description=domain_description.strip()
+    if domain=="other" and not domain_description:
+        raise ValueError("Hãy mô tả lĩnh vực khi chọn ‘Khác’.")
     out["domain"] = domain
-    weights = DOMAINS.get(domain,DEFAULT_DOMAIN)["weights"]
+    out["domain_description"] = domain_description if domain=="other" else ""
+    weights = DOMAINS[domain]["weights"]
     out["manual_weights"] = {key:weights[key] for key in MANUAL}
     submitted = form.get("label_ratings")
     if submitted is None:
@@ -256,7 +268,7 @@ def preview(profile):
 
 def evaluate(profile,form):
     f=validate(form,profile)
-    domain=DOMAINS.get(f["domain"],DEFAULT_DOMAIN)
+    domain=DOMAINS[f["domain"]]
     weights=domain["weights"]
     automatic_share=sum(weights[key] for key in AUTOMATIC)
     manual_share=100-automatic_share
@@ -277,7 +289,8 @@ def evaluate(profile,form):
                  dimensions={key:dict(label=LABELS[key],automatic=automatic["dimensions"].get(key),
                                       manual=manual["dimensions"].get(key)) for key in WEIGHTS})
     return dict(model=VERSION,purpose=f["purpose"],dataset=dataset,automatic=automatic,manual=manual,
-                weighting=dict(domain=f["domain"],label=domain["label"],
+                weighting=dict(domain=f["domain"],label=domain["label"],description=domain["description"],
+                               domain_description=f["domain_description"],
                                automatic_share=automatic_share,manual_share=manual_share,
                                criteria=weights),
                 tables=tables,blockers=blockers,
