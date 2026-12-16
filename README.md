@@ -42,4 +42,4 @@ Dữ liệu trạng thái local nằm trong volume Docker riêng. Lệnh `down` 
 - [Kiểm kê Google Cloud](docs/L%E1%BA%A5y%20c%E1%BA%A5u%20h%C3%ACnh%20tri%E1%BB%83n%20khai%20Google%20Cloud.md)
 - [Đặc tả/tiêu chí môn học](dac-ta-data-trust-scoring.md)
 
-Workspace hiện dùng rule-based scoring. Hai vector domain ngân hàng/y tế là baseline đề xuất và cần được nhóm/giảng viên duyệt; xem README Workspace trước khi diễn giải điểm.
+Workspace hiện dùng rule-based scoring. Profile y tế, tài chính/ngân hàng và thương mại/bán lẻ là baseline đề xuất, không phải trọng số do quy định ngành ban hành; các domain khác giữ trọng số hiện tại và domain Khác yêu cầu mô tả. Xem [giải thích domain và trọng số](docs/domain%20profiles%20and%20weights.md) và README Workspace trước khi diễn giải điểm.

@@ -485,7 +485,9 @@ function renderScores(panel, r) {
 
   const rightCol = node("div");
   if (r.weighting?.domain) {
-    rightCol.append(node("div", "Lĩnh vực: " + r.weighting.label, "domain-pill"));
+    const domainText = r.weighting.domain === "other" && r.weighting.domain_description
+      ? r.weighting.label + " · " + r.weighting.domain_description : r.weighting.label;
+    rightCol.append(node("div", "Lĩnh vực: " + domainText, "domain-pill"));
   }
 
   if (r.automatic) {
@@ -614,9 +616,10 @@ function formView(panel) {
   const domains = profile.domains || {};
   const domainOrder = ["healthcare", "finance", "public_data", "research", "commerce", "iot"];
   const domainOptions = domainOrder.filter(key => domains[key]).map(key => [key, domains[key].label]);
+  if (domains.other) domainOptions.push(["other", domains.other.label]);
 
   const domainCard = card("Lĩnh vực đánh giá"), presetTable = node("div");
-  const domainSelect = pick([["", "Chọn một lĩnh vực"], ...domainOptions, ["none", "None"]], result ? (old.domain || "none") : "");
+  const domainSelect = pick([["", "Chọn một lĩnh vực"], ...domainOptions], result && domains[old.domain] ? old.domain : "");
   domainSelect.id = "domainChoice";
   domainSelect.name = "domain";
   domainSelect.required = true;
@@ -624,6 +627,12 @@ function formView(panel) {
   domainSelect.options[0].hidden = true;
   domainSelect.addEventListener("change", applyDomain);
   domainCard.append(label("Lĩnh vực", domainSelect), presetTable);
+  const domainDescription = inp(old.domain_description || "");
+  domainDescription.maxLength = 1000;
+  domainDescription.placeholder = "Ví dụ: logistics, giáo dục, năng lượng…";
+  const domainDescriptionRow = label("Mô tả lĩnh vực (bắt buộc khi chọn Khác)", domainDescription);
+  domainDescriptionRow.hidden = true;
+  domainCard.append(domainDescriptionRow);
 
   const basics = card("Thông tin chung");
   const basicsGrid = node("div", undefined, "form-grid");
@@ -686,7 +695,9 @@ function formView(panel) {
 
   function applyDomain() {
     const selectedDomain = domainSelect.value;
-    const preset = selectedDomain === "none" ? profile.default_domain : domains[selectedDomain];
+    const preset = domains[selectedDomain];
+    domainDescriptionRow.hidden = selectedDomain !== "other";
+    domainDescription.required = selectedDomain === "other";
     ev.hidden = !preset;
     presetTable.replaceChildren();
     automaticPanel.replaceChildren();
@@ -701,6 +712,7 @@ function formView(panel) {
     manualShare.textContent = "Phần người dùng chiếm " + (100 - preset.automatic_share) + "% điểm uy tín.";
     const detail = details("Bộ trọng số " + preset.label);
     detail.open = true;
+    if (preset.description) detail.append(node("p", preset.description, "evidence-note"));
     detail.append(gridTable(
       ["Tiêu chí", "Trọng số trên điểm uy tín"],
       Object.entries(profile.criterion_labels).map(([key, name]) => [name, preset.weights[key] + "%"])
@@ -718,7 +730,7 @@ function formView(panel) {
     e.preventDefault();
     submit.disabled = true;
     try {
-      const form = { ...old, domain: domainSelect.value === "none" ? "" : domainSelect.value, tables: {}, ratings: {}, manual_weights: {}, label_ratings: {} };
+      const form = { ...old, domain: domainSelect.value, domain_description: domainDescription.value.trim(), tables: {}, ratings: {}, manual_weights: {}, label_ratings: {} };
       for (const [key, input] of Object.entries(fields)) form[key] = input.value;
       for (const [key, labels] of Object.entries(labelRatings)) {
         form.label_ratings[key] = {};
