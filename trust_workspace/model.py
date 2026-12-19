@@ -41,6 +41,17 @@ FIELDS = {"source","snapshot","owner","contact","owner_review","source_verified"
 ATTEST = ("owner_review","source_verified","upstream","security","access","docs","incident_log")
 
 
+def validate_domain(domain, description=""):
+    if not isinstance(domain,str) or domain not in DOMAINS:
+        raise ValueError("Lĩnh vực đánh giá không hợp lệ.")
+    if not isinstance(description,str) or len(description)>1000:
+        raise ValueError("Mô tả lĩnh vực không hợp lệ hoặc quá dài.")
+    description=description.strip()
+    if domain=="other" and not description:
+        raise ValueError("Hãy mô tả lĩnh vực khi chọn ‘Khác’.")
+    return domain, description if domain=="other" else ""
+
+
 def validate(form, profile):
     if not isinstance(form,dict) or set(form)-FIELDS:
         raise ValueError("Biểu mẫu có trường không hợp lệ.")
@@ -77,17 +88,9 @@ def validate(form, profile):
             raise ValueError(f"{LABELS[key]}: điểm tự đánh giá phải nằm trong khoảng 0–100.")
         if key in MANUAL:
             out["ratings"][key] = rating
-    domain = form.get("domain")
-    if not isinstance(domain,str) or domain not in DOMAINS:
-        raise ValueError("Lĩnh vực đánh giá không hợp lệ.")
-    domain_description=form.get("domain_description","")
-    if not isinstance(domain_description,str) or len(domain_description)>1000:
-        raise ValueError("Mô tả lĩnh vực không hợp lệ hoặc quá dài.")
-    domain_description=domain_description.strip()
-    if domain=="other" and not domain_description:
-        raise ValueError("Hãy mô tả lĩnh vực khi chọn ‘Khác’.")
+    domain, description = validate_domain(form.get("domain"), form.get("domain_description",""))
     out["domain"] = domain
-    out["domain_description"] = domain_description if domain=="other" else ""
+    out["domain_description"] = description
     weights = DOMAINS[domain]["weights"]
     out["manual_weights"] = {key:weights[key] for key in MANUAL}
     submitted = form.get("label_ratings")

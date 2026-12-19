@@ -10,7 +10,7 @@ from pathlib import Path
 
 from formats import EXTENSIONS,prepare
 from sources import validate_url,verify
-from model import evaluate, validate
+from model import evaluate, validate, validate_domain
 from profiling import MAX_FILE, MAX_FILES, MAX_TOTAL, MIB, expand, explain_name_error, profile, sha, valid_name
 
 
@@ -61,24 +61,31 @@ def _validate_manifest(manifest):
     return files
 
 
-def create(store,title,manifest,source_url="",sheets=None,json_field="",comparison_key=""):
+def create(store,title,manifest,source_url="",sheets=None,json_field="",comparison_key="",*,domain=None,domain_description=""):
     title,source_url,sheets,json_field,comparison_key=_validate_options(title,source_url,sheets,json_field,comparison_key)
     files=_validate_manifest(manifest)
     dataset=hashlib.sha256(title.casefold().encode()).hexdigest()
     v=dict(id=uid(),source_url=source_url,sheets=sheets,json_field=json_field,comparison_key=comparison_key,dataset=dataset,title=title,files=files,created=time.time(),state="uploading",job=None,
            profile=None,latest=None,history=[],error=None)
+    if domain is not None or domain_description != "":
+        v["domain"],v["domain_description"]=validate_domain(domain,domain_description)
     store.create(v)
     return v
 
 
-def update_input(store,id,title,manifest=None,source_url="",sheets=None,json_field="",comparison_key=""):
+def update_input(store,id,title,manifest=None,source_url="",sheets=None,json_field="",comparison_key="",*,domain=None,domain_description=""):
     title,source_url,sheets,json_field,comparison_key=_validate_options(title,source_url,sheets,json_field,comparison_key)
     files=_validate_manifest(manifest) if manifest is not None else None
+    domain_settings = None
+    if domain is not None or domain_description != "":
+        domain_settings=validate_domain(domain,domain_description)
     dataset=hashlib.sha256(title.casefold().encode()).hexdigest()
     def edit(v):
         if v["state"] in ("queued","running") and v.get("job") and time.time()-v["job"]["updated"]<7200:
             raise Conflict("Phiên bản đang có một job.")
         v.update(title=title,dataset=dataset,source_url=source_url,sheets=sheets,json_field=json_field,comparison_key=comparison_key,error=None)
+        if domain_settings is not None:
+            v["domain"],v["domain_description"]=domain_settings
         if files is not None:
             v["files"]=files
             v["state"]="uploading"
@@ -160,6 +167,8 @@ def queue(store,id,kind,request_id,form=None,expected_profile=None):
             return False
         if kind=="score" and v["profile"]!=expected_profile:
             raise Conflict("Kết quả profiling đã thay đổi.")
+        if kind=="score" and v.get("domain") and (v["domain"],v["domain_description"])!=(fp["domain"],fp["domain_description"]):
+            raise Conflict("Lĩnh vực đánh giá đã thay đổi. Hãy tải lại biểu mẫu.")
         if v["state"] in ("queued","running") and time.time()-v["job"]["updated"]<7200:
             raise Conflict("Phiên bản đang có một job.")
         v.update(state="queued",error=None,job=dict(id=request_id,kind=kind,updated=time.time(),

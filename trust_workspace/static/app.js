@@ -582,6 +582,35 @@ const ratingGuides = {
   incidents: "Đánh giá dựa trên nhật ký sự cố và tình trạng khắc phục."
 };
 
+const ratingLevels = {
+  last_updated: {
+    0: "Quá cũ để sử dụng", 25: "Trễ nhiều so với kỳ cập nhật", 50: "Trễ so với kỳ cập nhật",
+    75: "Trễ nhẹ, vẫn dùng được", 100: "Cập nhật đúng yêu cầu"
+  },
+  date_range: {
+    0: "Nằm ngoài kỳ cần dùng", 25: "Bao phủ rất ít kỳ cần dùng", 50: "Bao phủ một phần kỳ cần dùng",
+    75: "Bao phủ gần đủ kỳ cần dùng", 100: "Bao phủ đủ kỳ cần dùng"
+  },
+  uniform_access: { 0: "Uniform access đang tắt", 100: "Uniform access đang bật" },
+  bucket_iam: { 0: "IAM cấp quyền công khai", 100: "IAM không cấp quyền công khai trực tiếp" },
+  license: {
+    0: "Cấm mục đích sử dụng này", 25: "Chỉ cho phép phạm vi rất hẹp", 50: "Cho phép một phần mục đích",
+    75: "Cho phép với điều kiện còn phải đáp ứng", 100: "Cho phép và đủ điều kiện"
+  },
+  publisher: {
+    0: "Thông tin đơn vị đã bị bác bỏ", 25: "Chỉ có dấu hiệu sơ bộ", 50: "Có tên hoặc mã đơn vị",
+    75: "Đã xác minh đơn vị", 100: "Đã xác minh đơn vị và vai trò phát hành"
+  },
+  owner_contact: {
+    0: "Đã xác nhận thiếu chủ sở hữu", 25: "Có đầu mối, trách nhiệm chưa rõ", 50: "Rõ chủ sở hữu, chưa xác minh liên hệ",
+    75: "Xác minh được liên hệ, trách nhiệm còn thiếu", 100: "Xác minh được trách nhiệm và liên hệ"
+  },
+  incident_tables: {
+    0: "Sự cố nghiêm trọng chưa khắc phục", 25: "Sự cố lớn còn tồn đọng", 50: "Đã xử lý một phần sự cố",
+    75: "Chỉ còn sự cố nhẹ", 100: "Đã đối chiếu và xác nhận không còn sự cố ảnh hưởng"
+  }
+};
+
 function ratingContext(p) {
   const source = p.source_verification, meta = source?.metadata || {}, controls = p.storage_controls || {};
   const dates = p.tables.flatMap(t => t.columns.filter(c => c.observed_min != null)
@@ -614,26 +643,18 @@ function ratingContext(p) {
 
 function formView(panel) {
   const old = result?.evidence || {}, f = node("form"), fields = {}, configs = {}, labelRatings = {};
-  const domains = profile.domains || {};
-  const domainOrder = ["healthcare", "finance", "public_data", "research", "commerce", "iot"];
-  const domainOptions = domainOrder.filter(key => domains[key]).map(key => [key, domains[key].label]);
-  if (domains.other) domainOptions.push(["other", domains.other.label]);
-
-  const domainCard = card("Lĩnh vực đánh giá"), presetTable = node("div");
-  const domainSelect = pick([["", "Chọn một lĩnh vực"], ...domainOptions], result && domains[old.domain] ? old.domain : "");
-  domainSelect.id = "domainChoice";
-  domainSelect.name = "domain";
-  domainSelect.required = true;
-  domainSelect.options[0].disabled = true;
-  domainSelect.options[0].hidden = true;
-  domainSelect.addEventListener("change", applyDomain);
-  domainCard.append(label("Lĩnh vực", domainSelect), presetTable);
-  const domainDescription = inp(old.domain_description || "");
-  domainDescription.maxLength = 1000;
-  domainDescription.placeholder = "Ví dụ: logistics, giáo dục, năng lượng…";
-  const domainDescriptionRow = label("Mô tả lĩnh vực (bắt buộc khi chọn Khác)", domainDescription);
-  domainDescriptionRow.hidden = true;
-  domainCard.append(domainDescriptionRow);
+  const domain = v.domain || old.domain;
+  const domainDescription = v.domain ? v.domain_description : old.domain_description;
+  const preset = profile.domains?.[domain];
+  const domainCard = card("Lĩnh vực đánh giá");
+  if (!preset) {
+    const choose = act("Chọn lĩnh vực trong dữ liệu đầu vào", () => openEditInput(v));
+    choose.disabled = ["running", "queued"].includes(v.state);
+    domainCard.append(choose);
+    panel.append(domainCard);
+    return;
+  }
+  if (domainDescription) domainCard.append(node("p", domainDescription));
 
   const basics = card("Thông tin chung");
   const basicsGrid = node("div", undefined, "form-grid");
@@ -662,7 +683,7 @@ function formView(panel) {
 
   const ev = card("Điểm người dùng theo metadata"), context = ratingContext(profile);
   const manualShare = node("p"), automaticPanel = node("div");
-  ev.append(node("p", "Nhập điểm từ 0 đến 100 cho từng nhãn metadata. Các nhãn trong cùng tiêu chí có trọng số bằng nhau."), manualShare);
+  ev.append(node("p", "Chọn mức phù hợp với bằng chứng. Khi chưa đủ thông tin, chọn Chưa đánh giá để ghi nhận độ bao phủ còn thiếu."), manualShare);
 
   const criteriaGrid = node("div", undefined, "criteria-grid");
   for (const [key, dimension] of Object.entries(profile.manual_criteria)) {
@@ -672,10 +693,12 @@ function formView(panel) {
     labelRatings[key] = {};
     for (const [name, title] of Object.entries(profile.metadata_labels?.[key] || {})) {
       const value = savedLabelScore(old, key, name);
-      const entry = inp(value, "number");
-      entry.min = "0";
-      entry.max = "100";
-      entry.step = "any";
+      const levels = ratingLevels[name];
+      const options = [["", "Chưa đánh giá"], ...Object.entries(levels).map(([score, text]) => [score, score + " · " + text])];
+      if (value !== "" && !Object.hasOwn(levels, value)) {
+        options.push([value, value + " · Điểm đã lưu"]);
+      }
+      const entry = pick(options, value);
       const labelWeight = node("span", "", "weight-tag");
       const evidence = node("p", context[key][name], "evidence-note");
       if (name === "owner_contact") {
@@ -686,41 +709,25 @@ function formView(panel) {
         fields.contact.addEventListener("input", updateOwner);
         updateOwner();
       }
-      metadata.append(label(title + " (0–100)", entry), labelWeight, evidence);
-      labelRatings[key][name] = { entry, labelWeight };
+      metadata.append(label(title, entry), labelWeight, evidence);
+      labelRatings[key][name] = entry;
+      labelWeight.textContent = "Trọng số: " + fmt(preset.weights[key] / Object.keys(profile.metadata_labels[key]).length) + "% điểm uy tín";
     }
     box.append(metadata, node("p", ratingGuides[key]));
     criteriaGrid.append(box);
   }
   ev.append(criteriaGrid);
 
-  function applyDomain() {
-    const selectedDomain = domainSelect.value;
-    const preset = domains[selectedDomain];
-    domainDescriptionRow.hidden = selectedDomain !== "other";
-    domainDescription.required = selectedDomain === "other";
-    ev.hidden = !preset;
-    presetTable.replaceChildren();
-    automaticPanel.replaceChildren();
-    for (const [key, entries] of Object.entries(labelRatings)) {
-      const labels = Object.values(entries);
-      for (const { entry, labelWeight } of labels) {
-        entry.disabled = !preset;
-        if (preset) labelWeight.textContent = "Trọng số: " + fmt(preset.weights[key] / labels.length) + "% điểm uy tín";
-      }
-    }
-    if (!preset) return;
-    manualShare.textContent = "Phần người dùng chiếm " + (100 - preset.automatic_share) + "% điểm uy tín.";
-    const detail = details("Bộ trọng số " + preset.label);
-    detail.open = true;
-    if (preset.description) detail.append(node("p", preset.description, "evidence-note"));
-    detail.append(gridTable(
-      ["Tiêu chí", "Trọng số trên điểm uy tín"],
-      Object.entries(profile.criterion_labels).map(([key, name]) => [name, preset.weights[key] + "%"])
-    ));
-    presetTable.append(detail);
-    renderAutomatic(automaticPanel, profile, preset);
-  }
+  manualShare.textContent = "Phần người dùng chiếm " + (100 - preset.automatic_share) + "% điểm uy tín.";
+  const detail = details("Bộ trọng số " + preset.label);
+  detail.open = true;
+  if (preset.description) detail.append(node("p", preset.description, "evidence-note"));
+  detail.append(gridTable(
+    ["Tiêu chí", "Trọng số trên điểm uy tín"],
+    Object.entries(profile.criterion_labels).map(([key, name]) => [name, preset.weights[key] + "%"])
+  ));
+  domainCard.append(detail);
+  renderAutomatic(automaticPanel, profile, preset);
 
   f.prepend(domainCard, ev);
   const submit = node("button", "Lưu đánh giá và tính điểm", "btn-primary");
@@ -731,12 +738,12 @@ function formView(panel) {
     e.preventDefault();
     submit.disabled = true;
     try {
-      const form = { ...old, domain: domainSelect.value, domain_description: domainDescription.value.trim(), tables: {}, ratings: {}, manual_weights: {}, label_ratings: {} };
+      const form = { ...old, domain, domain_description: domainDescription || "", tables: {}, ratings: {}, manual_weights: {}, label_ratings: {} };
       for (const [key, input] of Object.entries(fields)) form[key] = input.value;
       for (const [key, labels] of Object.entries(labelRatings)) {
         form.label_ratings[key] = {};
-        for (const [name, { entry }] of Object.entries(labels)) {
-          if (entry.value !== "") form.label_ratings[key][name] = entry.valueAsNumber;
+        for (const [name, entry] of Object.entries(labels)) {
+          if (entry.value !== "") form.label_ratings[key][name] = Number(entry.value);
         }
       }
       for (const [key, get] of Object.entries(configs)) form.tables[key] = get();
@@ -749,7 +756,6 @@ function formView(panel) {
   };
 
   panel.append(f, automaticPanel);
-  applyDomain();
 }
 
 function savedLabelScore(evidence, key, name) {
@@ -828,6 +834,12 @@ function renderSelectedFiles() {
   }));
 }
 
+function updateIntakeDomain() {
+  const isOther = $("intakeDomain").value === "other";
+  $("intakeDomainDescriptionRow").hidden = !isOther;
+  $("intakeDomainDescription").required = isOther;
+}
+
 function setIntakeMode(version = null) {
   editingVersionId = version ? version.id : null;
   $("intake").reset();
@@ -835,11 +847,13 @@ function setIntakeMode(version = null) {
   if (version) {
     $("intakeEyebrow").textContent = "Chỉnh sửa phiên bản · " + version.id.slice(0, 12);
     $("intakeTitle").textContent = "Sửa dữ liệu đầu vào";
-    $("intakeLead").textContent = "Cập nhật thông tin nguồn, tùy chọn đọc hoặc chọn lại tệp dữ liệu mới để thay thế tệp lỗi (để trống phần tệp nếu chỉ sửa tùy chọn đọc).";
+    $("intakeLead").textContent = "Cập nhật lĩnh vực, thông tin nguồn hoặc tùy chọn đọc. Chọn tệp mới nếu cần thay dữ liệu.";
     $("submitUploadText").textContent = "Lưu thay đổi và phân tích lại";
     $("cancelEdit").hidden = false;
     $("files").required = false;
     $("title").value = version.title || "";
+    $("intakeDomain").value = version.domain || result?.evidence?.domain || "";
+    $("intakeDomainDescription").value = (version.domain ? version.domain_description : result?.evidence?.domain_description) || "";
     $("sourceUrl").value = version.source_url || "";
     $("sheets").value = (version.sheets || []).join("\n");
     $("jsonField").value = version.json_field || "";
@@ -852,6 +866,7 @@ function setIntakeMode(version = null) {
     $("cancelEdit").hidden = true;
     $("files").required = true;
   }
+  updateIntakeDomain();
 }
 
 function openEditInput(version) {
@@ -900,12 +915,18 @@ $("intake").onsubmit = async e => {
     const files = Array.from($("files").files);
     const payload = {
       title: $("title").value,
+      domain: $("intakeDomain").value,
+      domain_description: $("intakeDomain").value === "other" ? $("intakeDomainDescription").value.trim() : "",
       source_url: $("sourceUrl").value.trim(),
       sheets: $("sheets").value.split(/\r?\n/).map(x => x.trim()).filter(Boolean),
       json_field: $("jsonField").value.trim(),
       comparison_key: $("comparisonKey").value.trim()
     };
     if (editingVersionId) {
+      const domainChanged = v.domain !== payload.domain || (v.domain_description || "") !== payload.domain_description;
+      const otherInputsMatch = ["title", "source_url", "sheets", "json_field", "comparison_key"]
+        .every(key => JSON.stringify(v[key] ?? (key === "sheets" ? [] : "")) === JSON.stringify(payload[key]));
+      const reuseProfile = v.profile && domainChanged && otherInputsMatch;
       if (files.length) {
         payload.files = files.map(f => ({ name: f.name, size: f.size }));
       }
@@ -913,6 +934,8 @@ $("intake").onsubmit = async e => {
       setIntakeMode(null);
       if (files.length) {
         await transfer(targetVersion, files);
+      } else if (reuseProfile) {
+        await openVersion(targetVersion.id, "evidence");
       } else {
         await api(path(targetVersion.id) + "/runs/profile", "POST", { request_id: rid() });
         await openVersion(targetVersion.id, "metadata");
@@ -941,6 +964,7 @@ if ($("cancelEdit")) {
 }
 
 $("files").onchange = renderSelectedFiles;
+$("intakeDomain").onchange = updateIntakeDomain;
 
 const dropzone = $("dropzone");
 if (dropzone) {
