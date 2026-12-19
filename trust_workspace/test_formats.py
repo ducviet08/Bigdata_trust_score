@@ -134,6 +134,22 @@ class FormatTests(unittest.TestCase):
         self.assertEqual(len(p),1);self.assertEqual(p[0][3],"First")
         self.assertIn("1",p[0][0].read_text())
 
+    @unittest.skipUnless(importlib.util.find_spec("duckdb"), "requires duckdb")
+    def test_json_parquet_preserves_duckdb_statistics(self):
+        path = self.root / "people.jsonl"
+        path.write_text(
+            '{"id":"001","address":{"city":"Huế"},"tags":["a"],"active":true}\n'
+            '{"id":"002","address":{"city":""},"tags":[],"active":false}\n'
+            '{"id":"002","address":{"city":null},"tags":[],"active":false}\n', encoding="utf-8")
+        results = []
+        for mode in ("csv", "parquet"):
+            work = self.root / mode
+            prepared = prepare([path], work, native_duckdb=True, json_parquet=mode=="parquet")
+            self.assertEqual(prepared[0][0].suffix, "." + mode)
+            report = profile([path], work, "duckdb", prepared=prepared)
+            results.append({key: value for key, value in report["tables"][0].items() if key != "reader"})
+        self.assertEqual(*results)
+
     @unittest.skipUnless(importlib.util.find_spec("duckdb"),"requires duckdb")
     def test_parquet(self):
         import duckdb

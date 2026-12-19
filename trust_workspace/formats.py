@@ -85,19 +85,61 @@ def json_rows(path, field):
         raise ValueError(f"{path.name}: tệp JSON/JSONL không có dữ liệu.")
     yield list(cols)
     for idx,row in records():
-        yield [ _flatten_json_record(row,path.name,idx).get(c) for c in cols ]
+        flat = _flatten_json_record(row, path.name, idx)
+        yield [flat.get(column) for column in cols]
 
 
-def prepare(files,folder,sheets=(),field="",native_duckdb=False):
+def write_parquet_rows(path, rows):
+    import duckdb
+
+    cols = next(rows)
+    names = [f"c{i}" for i in range(len(cols))]
+    if len({col.casefold() for col in cols}) != len(cols) or any(not col.strip() for col in cols):
+        raise ValueError("Tên cột Parquet JSON phải khác nhau và không được để trống.")
+    quoted = ['"' + col.replace('"', '""') + '"' for col in cols]
+    fields = ", ".join(f"{name} AS {col}" for name, col in zip(names, quoted))
+    staging = path.with_suffix(".duckdb")
+    try:
+        with duckdb.connect(str(staging)) as db:
+            db.execute("SET memory_limit=?", [os.getenv("DUCKDB_MEMORY_LIMIT", "2GB")])
+            db.execute("CREATE TABLE input (" + ", ".join(name + " VARCHAR" for name in names) + ")")
+            insert = "INSERT INTO input SELECT " + ", ".join("unnest(?::VARCHAR[])" for _ in names)
+            batch = [[] for _ in names]
+            batch_bytes = 0
+            for values in rows:
+                for target, value in zip(batch, values):
+                    # Match the default DuckDB CSV reader: empty fields become NULL.
+                    value = None if value in (None, "") else str(value)
+                    target.append(value)
+                    batch_bytes += len(value.encode("utf-8")) if value is not None else 1
+                if batch_bytes >= 8 * MIB or len(batch[0]) >= 4096:
+                    db.execute(insert, batch)
+                    wal = staging.with_suffix(".duckdb.wal")
+                    if staging.stat().st_size + (wal.stat().st_size if wal.exists() else 0) > LIMIT:
+                        raise ValueError("Dữ liệu trung gian Parquet vượt giới hạn kích thước.")
+                    batch = [[] for _ in names]
+                    batch_bytes = 0
+            if batch[0]:
+                db.execute(insert, batch)
+            db.sql(f"SELECT {fields} FROM input").write_parquet(str(path))
+    finally:
+        staging.unlink(missing_ok=True)
+        staging.with_suffix(".duckdb.wal").unlink(missing_ok=True)
+
+
+def prepare(files,folder,sheets=(),field="",native_duckdb=False, *, json_parquet=False):
     folder.mkdir(parents=True,exist_ok=True)
     tables=[]; used=set(); size=0; selected=set()
-    def add(src,name,rows=None,sheet=None):
+    def add(src,name,rows=None,sheet=None,*,use_parquet=False):
         nonlocal size
         if len(tables)>=MAX_FILES or name.casefold() in used:
             raise ValueError(f"Quá {MAX_FILES} bảng hoặc trùng tên bảng.")
         used.add(name.casefold())
         path=src
-        if rows is not None:
+        if use_parquet:
+            path = folder / f"table-{len(tables)}.parquet"
+            write_parquet_rows(path, rows)
+        elif rows is not None:
             path=folder/f"table-{len(tables)}.csv"
             with path.open("w",encoding="utf-8",newline="") as f:
                 writer=csv.writer(f)
@@ -137,7 +179,7 @@ def prepare(files,folder,sheets=(),field="",native_duckdb=False):
                         raise ValueError(f"{src.name}: lỗi định dạng TSV ({e}).")
                 add(src,src.name,tsv_rows())
         elif ext in (".json",".jsonl"):
-            add(src,src.name,json_rows(src,field))
+            add(src,src.name,json_rows(src,field),use_parquet=native_duckdb and json_parquet)
         elif ext==".xlsx":
             from openpyxl import load_workbook
             try:

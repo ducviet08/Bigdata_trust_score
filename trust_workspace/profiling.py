@@ -118,7 +118,10 @@ def ol_name(name):
     return match.group(1) if match else ""
 
 
-def profile(files, work, engine=None, *, prepared=None):
+PROFILE_FORMAT = 1
+
+
+def profile(files, work, engine=None, *, prepared=None, previous=None):
     engine = engine or os.getenv("PROFILE_ENGINE", "duckdb")
     if engine == "duckdb":
         import duckdb
@@ -142,8 +145,17 @@ def profile(files, work, engine=None, *, prepared=None):
         db.create_function("valid_nonnegative",1,nonnegative,deterministic=True)
     else:
         raise ValueError("Engine không hợp lệ.")
+    engine_version = duckdb.__version__ if engine == "duckdb" else sqlite3.sqlite_version
+    ruleset = [PROFILE_FORMAT, engine, engine_version]
+    prior_tables = {}
+    if previous and previous.get("profiling_ruleset") == ruleset:
+        prior_tables = {(t["name"], t["source_file"], t["sheet"], t["sha256"], t.get("reader")): t
+                        for t in previous["tables"]}
     try:
-        return _profile(db, prepared or prepare(files, work/"tables", native_duckdb=(engine=="duckdb")), engine)
+        result = _profile(db, prepared or prepare(files, work/"tables", native_duckdb=(engine=="duckdb")),
+                          engine, prior_tables)
+        result["profiling_ruleset"] = ruleset
+        return result
     finally:
         db.close()
 
@@ -167,56 +179,77 @@ def _validate_cols(cols, name):
         seen.add(cf)
 
 
-def _profile(db, files, engine):
-    tables = []
-    for index, (path,raw_file,table_name,sheet) in enumerate(files):
-        tab = f"t{index}"
-        ext = path.suffix.lower()
-        try:
-            if engine == "duckdb" and ext == ".parquet":
-                desc = db.execute("DESCRIBE SELECT * FROM read_parquet(?)", [str(path)]).fetchall()
-                cols = [r[0] for r in desc]
+def _load_table(db, path, table_name, tab, engine):
+    ext = path.suffix.lower()
+    try:
+        if engine == "duckdb" and ext == ".parquet":
+            desc = db.execute("DESCRIBE SELECT * FROM read_parquet(?)", [str(path)]).fetchall()
+            cols = [r[0] for r in desc]
+            _validate_cols(cols, table_name)
+            for col_name, dtype, *_ in desc:
+                upper = str(dtype).upper()
+                if any(k in upper for k in ("STRUCT", "LIST", "MAP", "ARRAY", "BLOB", "UNION")) or upper.endswith("[]"):
+                    raise ValueError(f"{table_name}: cột '{col_name}' có kiểu '{dtype}' không phải kiểu vô hướng.")
+            qcols = [ident(c) for c in cols]
+            select_expr = ", ".join(f"CAST({q} AS VARCHAR) AS {q}" for q in qcols)
+            db.execute(f"CREATE TABLE {tab} AS SELECT {select_expr} FROM read_parquet(?)", [str(path)])
+        else:
+            with path.open(encoding="utf-8-sig", newline="") as stream:
+                delim = "\t" if ext == ".tsv" else ","
+                reader = csv.reader(stream, delimiter=delim, strict=True)
+                cols = next(reader, [])
                 _validate_cols(cols, table_name)
-                for col_name, dtype, *_ in desc:
-                    upper = str(dtype).upper()
-                    if any(k in upper for k in ("STRUCT", "LIST", "MAP", "ARRAY", "BLOB", "UNION")) or upper.endswith("[]"):
-                        raise ValueError(f"{table_name}: cột '{col_name}' có kiểu '{dtype}' không phải kiểu vô hướng.")
                 qcols = [ident(c) for c in cols]
-                select_expr = ", ".join(f"CAST({q} AS VARCHAR) AS {q}" for q in qcols)
-                db.execute(f"CREATE TABLE {tab} AS SELECT {select_expr} FROM read_parquet(?)", [str(path)])
-            else:
-                with path.open(encoding="utf-8-sig", newline="") as stream:
-                    delim = "\t" if ext == ".tsv" else ","
-                    reader = csv.reader(stream, delimiter=delim, strict=True)
-                    cols = next(reader, [])
-                    _validate_cols(cols, table_name)
-                    qcols = [ident(c) for c in cols]
-                    if engine == "duckdb":
-                        db.execute(f"CREATE TABLE {tab} AS SELECT * FROM read_csv(?, header=true, "
-                                   "delim=?, quote='\"', escape='\"', all_varchar=true, "
-                                   "strict_mode=true, sample_size=-1, parallel=true)", [str(path), delim])
-                        actual = [c[0] for c in db.execute(f"SELECT * FROM {tab} LIMIT 0").description]
-                        if actual != cols:
-                            raise ValueError(f"{table_name}: tên cột sau khi đọc ({len(actual)} cột) khác với dòng header ({len(cols)} cột).")
-                    else:
-                        db.execute(f"CREATE TABLE {tab} (" + ",".join(q + " TEXT" for q in qcols) + ")")
-                        def rows():
-                            for row in reader:
-                                if not row:
-                                    continue
-                                if len(row) != len(cols):
-                                    raise ValueError(f"{table_name}: dòng {reader.line_num} có {len(row)} cột, khác với header ({len(cols)} cột).")
-                                yield row
-                        db.executemany(f"INSERT INTO {tab} VALUES (" + ",".join("?" for c in cols) + ")", rows())
-        except ValueError:
-            raise
-        except UnicodeDecodeError as e:
-            raise ValueError(f"{table_name}: lỗi mã hóa UTF-8 tại byte {e.start} (cần lưu tệp ở chuẩn UTF-8).")
-        except csv.Error as e:
-            raise ValueError(f"{table_name}: lỗi cấu trúc CSV/TSV ({e}).")
-        except Exception as e:
-            raise ValueError(f"{table_name}: lỗi khi đọc dữ liệu — {e}")
-        n = db.execute(f"SELECT COUNT(*) FROM {tab}").fetchone()[0]
+                if engine == "duckdb":
+                    db.execute(f"CREATE TABLE {tab} AS SELECT * FROM read_csv(?, header=true, "
+                               "delim=?, quote='\"', escape='\"', all_varchar=true, "
+                               "strict_mode=true, sample_size=-1, parallel=true)", [str(path), delim])
+                    actual = [c[0] for c in db.execute(f"SELECT * FROM {tab} LIMIT 0").description]
+                    if actual != cols:
+                        raise ValueError(f"{table_name}: tên cột sau khi đọc ({len(actual)} cột) khác với dòng header ({len(cols)} cột).")
+                else:
+                    db.execute(f"CREATE TABLE {tab} (" + ",".join(q + " TEXT" for q in qcols) + ")")
+                    def rows():
+                        for row in reader:
+                            if not row:
+                                continue
+                            if len(row) != len(cols):
+                                raise ValueError(f"{table_name}: dòng {reader.line_num} có {len(row)} cột, khác với header ({len(cols)} cột).")
+                            yield row
+                    db.executemany(f"INSERT INTO {tab} VALUES (" + ",".join("?" for c in cols) + ")", rows())
+    except ValueError:
+        raise
+    except UnicodeDecodeError as e:
+        raise ValueError(f"{table_name}: lỗi mã hóa UTF-8 tại byte {e.start} (cần lưu tệp ở chuẩn UTF-8).")
+    except csv.Error as e:
+        raise ValueError(f"{table_name}: lỗi cấu trúc CSV/TSV ({e}).")
+    except Exception as e:
+        raise ValueError(f"{table_name}: lỗi khi đọc dữ liệu — {e}")
+    return cols, qcols
+
+
+def _profile(db, files, engine, prior_tables):
+    tables = []
+    loaded = set()
+    digests = {}
+    for index, (path, raw_file, table_name, sheet) in enumerate(files):
+        tab = f"t{index}"
+        if raw_file not in digests:
+            digests[raw_file] = sha(raw_file)
+        reader = path.suffix.lower()
+        old = prior_tables.get((table_name, raw_file.name, sheet, digests[raw_file], reader))
+        if old is not None:
+            # Relationship and source evidence belong to this run, even when table statistics can be reused.
+            tables.append({k: v for k, v in old.items() if k not in ("refs", "source_evidence")}
+                          | {"refs": [], "statistics_reused": True})
+            continue
+        cols, qcols = _load_table(db, path, table_name, tab, engine)
+        loaded.add(index)
+        keys_sql = ", ".join(qcols)
+        n, distinct_rows = db.execute(
+            f"SELECT COALESCE(SUM(row_count), 0), COUNT(*) FROM "
+            f"(SELECT COUNT(*) AS row_count FROM {tab} GROUP BY {keys_sql}) grouped"
+        ).fetchone()
         col_stats = []
         batch_size = 16 if engine == "duckdb" else 8
         for start in range(0, len(qcols), batch_size):
@@ -248,7 +281,9 @@ def _profile(db, files, engine):
         keys = OLIST_KEYS.get(domain, [])
         keys = keys if set(keys) <= set(cols) else []
         key_good = None
-        if keys:
+        if len(keys) == 1:
+            key_good = next(column["singleton"] for column in columns if column["name"] == keys[0])
+        elif keys:
             expr = ", ".join(f"NULLIF(TRIM({ident(c)}),'')" for c in keys)
             where = " AND ".join(f"NULLIF(TRIM({ident(c)}),'') IS NOT NULL" for c in keys)
             key_good = db.execute(f"SELECT COUNT(*) FROM (SELECT {expr} FROM {tab} WHERE {where} "
@@ -268,8 +303,8 @@ def _profile(db, files, engine):
             total,good=db.execute(f"SELECT COUNT(*), COUNT(CASE WHEN {rule} THEN 1 END) FROM {tab} "
                                   f"WHERE NULLIF(TRIM({q}),'') IS NOT NULL").fetchone()
             validity.append(dict(label=f"{col} ≥ 0",passed=good,total=total))
-        distinct_rows = db.execute(f"SELECT COUNT(*) FROM (SELECT DISTINCT * FROM {tab}) d").fetchone()[0]
-        tables.append(dict(name=table_name, source_file=raw_file.name, sheet=sheet, rows=n, columns=columns, sha256=sha(raw_file), bytes=raw_file.stat().st_size,
+        tables.append(dict(name=table_name, source_file=raw_file.name, sheet=sheet, rows=n, columns=columns, sha256=digests[raw_file], bytes=raw_file.stat().st_size,
+                           reader=reader, statistics_reused=False,
                            duplicate_rows=n-distinct_rows, key_columns=keys, key_passed=key_good,
                            validity=validity, refs=[]))
     targets = {ol_name(t["name"]): i for i,t in enumerate(tables) if ol_name(t["name"])}
@@ -290,6 +325,12 @@ def _profile(db, files, engine):
         for col,j,origin in candidates:
             if col not in {c["name"] for c in tables[j]["columns"]}:
                 continue
+            for table_index in (i, j):
+                if table_index not in loaded:
+                    sql_table = f"t{table_index}"
+                    path, _, name, _ = files[table_index]
+                    _load_table(db, path, name, sql_table, engine)
+                    loaded.add(table_index)
             key = ident(col)
             ix=ident(f"ix_{j}_{col}")
             db.execute(f"CREATE INDEX IF NOT EXISTS {ix} ON t{j} ({key})")

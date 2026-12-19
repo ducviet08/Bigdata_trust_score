@@ -11,6 +11,8 @@ services:
   worker:
     build: .
     image: data-trust-workspace:local
+    environment:
+      JSON_TABLE_FORMAT: ${JSON_TABLE_FORMAT:-csv}
     command: ["worker.py"]
     volumes:
       - state:/state

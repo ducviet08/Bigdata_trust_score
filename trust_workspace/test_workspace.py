@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from tornado.testing import AsyncHTTPTestCase
 
-from model import AUTOMATIC, MANUAL, METADATA_LABELS, WEIGHTS, evaluate
+from model import AUTOMATIC, MANUAL, METADATA_LABELS, WEIGHTS, evaluate, validate_new_rating_levels
 from profiling import expand, profile
 from server import application
 from storage import Store
@@ -52,11 +52,13 @@ class ApiTests(AsyncHTTPTestCase):
         self.assertEqual(put.code,201,put.body)
         self.assertTrue(self.req(base+"/files/0/session",{})["complete"])
         run=uid()
-        self.req(base+"/runs/profile",{"request_id":run})
+        self.req(base+"/runs/profile",{"request_id":run, "upload_seconds":1.25})
         self.req(base+"/runs/profile",{"request_id":run})
         self.assertTrue(execute(self.store,v["id"],run))
         self.assertFalse(execute(self.store,v["id"],run))
         p=self.req(base+"/results/profile")
+        self.assertEqual(p["performance"]["upload_seconds"], 1.25)
+        self.assertIn("profile", p["performance"]["stage_seconds"])
         orders,items=p["tables"]
         self.assertEqual(orders["columns"][1]["suggested_type"],"text")
         self.assertEqual(orders["key_passed"],1)
@@ -101,31 +103,34 @@ class ApiTests(AsyncHTTPTestCase):
         self.assertEqual(len(first["dataset"]["dimensions"]),9)
         self.assertIsNone(first["dataset"]["score"])
         self.assertEqual(first["manual"]["coverage"],0)
-        form["ratings"]={key:60 for key in MANUAL}
+        form["ratings"]={key:100 for key in MANUAL}
         form["ratings"]["security"]=0
         form["ratings"]["quality"]=0
         second=score(form)
         self.assertGreater(second["dataset"]["coverage"],first["dataset"]["coverage"])
         self.assertEqual(second["status"],"blocked")
-        self.assertEqual(second["manual"]["score"],46.67)
+        self.assertEqual(second["manual"]["score"],77.78)
         self.assertNotIn("quality",second["evidence"]["ratings"])
         self.assertEqual(second["automatic"],first["automatic"])
         self.assertEqual(second["automatic"],p["automatic"])
-        self.assertEqual(second["dataset"]["score"],round(second["automatic"]["score"]*.55+46.67*.45,2))
+        self.assertEqual(second["dataset"]["score"],round(second["automatic"]["score"]*.55+77.78*.45,2))
         self.assertTrue(second["comparison"]["comparable"])
         self.assertGreater(second["comparison"]["coverage_delta"],0)
+        self.assertTrue(any(change["scope"] == "manual" and change["coverages"] == [0, 100]
+                            for change in second["comparison"]["changes"]))
         self.assertEqual(len(self.req(base)["history"]),3)
         self.assertEqual(self.req(base+"/results/"+first["run"]),first)
         form["manual_weights"]={"freshness":75,"security":0,"access":25,"ownership":0,"incidents":0}
-        form["label_ratings"]={key:dict.fromkeys(labels,40) for key,labels in METADATA_LABELS.items()}
-        form["label_ratings"]["access"]={"bucket_iam":20,"license":80}
+        form["label_ratings"]={key:dict.fromkeys(labels,50) for key,labels in METADATA_LABELS.items()}
+        form["label_ratings"]["security"]["uniform_access"]=100
+        form["label_ratings"]["access"]={"bucket_iam":0,"license":100}
         weighted=score(form)
         self.assertEqual(weighted["weighting"]["criteria"],default_weights)
         self.assertEqual(weighted["weighting"]["manual_share"],45)
-        self.assertEqual(weighted["manual"]["score"],42.22)
+        self.assertEqual(weighted["manual"]["score"],61.11)
         self.assertEqual(weighted["manual"]["coverage"],100)
         self.assertEqual(weighted["manual"]["dimensions"]["access"]["score"],50)
-        self.assertEqual(weighted["dataset"]["score"],round(weighted["automatic"]["score"]*.55+42.22*.45,2))
+        self.assertEqual(weighted["dataset"]["score"],round(weighted["automatic"]["score"]*.55+61.11*.45,2))
         self.assertTrue(weighted["comparison"]["comparable"])
         self.assertEqual(weighted["evidence"]["manual_weights"],{key:default_weights[key] for key in MANUAL})
         self.assertEqual(weighted["automatic"],p["domain_automatic"])
@@ -137,22 +142,23 @@ class ApiTests(AsyncHTTPTestCase):
         self.assertEqual(incomplete["manual"]["dimensions"]["access"]["coverage"],50)
         self.assertEqual(incomplete["dataset"]["coverage"],95)
         self.assertIsNone(incomplete["dataset"]["score"])
-        form["label_ratings"]["access"]["unknown"]=40
+        form["label_ratings"]["access"]["bucket_iam"]=25
         self.req(base+"/runs/score",{"request_id":uid(),"form":form,"profile":handle},400)
         del form["label_ratings"]
-        form.update(domain="finance",ratings={key:40 for key in MANUAL})
+        form.update(domain="finance",ratings={key:100 for key in MANUAL})
         finance=score(form)
         self.assertEqual(finance["weighting"]["automatic_share"],55)
         self.assertEqual(finance["weighting"]["manual_share"],45)
         self.assertEqual(finance["weighting"]["criteria"]["lineage"],15)
         self.assertEqual(finance["evidence"]["manual_weights"]["access"],10)
-        self.assertEqual(finance["dataset"]["score"],round(finance["automatic"]["score"]*.55+40*.45,2))
+        self.assertEqual(finance["dataset"]["score"],round(finance["automatic"]["score"]*.55+100*.45,2))
         self.assertFalse(finance["comparison"]["comparable"])
-        form["label_ratings"]={key:dict.fromkeys(labels,40) for key,labels in METADATA_LABELS.items()}
-        form["label_ratings"]["access"]={"bucket_iam":20,"license":80}
+        form["label_ratings"]={key:dict.fromkeys(labels,50) for key,labels in METADATA_LABELS.items()}
+        form["label_ratings"]["security"]["uniform_access"]=100
+        form["label_ratings"]["access"]={"bucket_iam":0,"license":100}
         labeled=score(form)
         self.assertEqual(labeled["manual"]["dimensions"]["access"]["score"],50)
-        self.assertEqual(labeled["manual"]["score"],42.22)
+        self.assertEqual(labeled["manual"]["score"],61.11)
         active=labeled["automatic"]["dimensions"]["quality"]["rules"]
         by_label={}
         for rule in active:
@@ -180,22 +186,44 @@ class ApiTests(AsyncHTTPTestCase):
 
 
 class WorkerTests(unittest.TestCase):
+    def test_nonstandard_ratings_can_only_be_reused_unchanged(self):
+        saved = {"label_ratings": {"access": {"license": 80, "bucket_iam": 20}}}
+        self.assertTrue(validate_new_rating_levels(saved["label_ratings"], saved))
+        self.assertTrue(validate_new_rating_levels({"freshness": {"date_range": 40}},
+                                                   {"ratings": {"freshness": 40}}))
+        self.assertFalse(validate_new_rating_levels({"access": {"license": 75, "bucket_iam": 100}}, saved))
+        for proposed in ({"access": {"license": 82}}, {"access": {"bucket_iam": 25}}):
+            with self.assertRaises(ValueError):
+                validate_new_rating_levels(proposed, saved)
+
     def test_foreign_key_failure_reduces_dataset_score(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             forms={"domain":"other","domain_description":"Kiểm thử",
                    "tables":{"person.csv":{"key":"person_id"},"events.csv":{"check_refs":True}}}
-            def measure(folder, child):
+            def measure(folder, child, previous=None):
                 folder.mkdir()
                 a=folder/"person.csv"; b=folder/"events.csv"
                 a.write_text("person_id\n001\n002\n")
                 b.write_text(child)
-                p=profile([a,b],folder,os.getenv("TEST_ENGINE","sqlite"))
-                return evaluate(p,forms)
-            good=measure(root/"a","person_id,event\n001,x\n002,y\n001,z\n")
-            bad=measure(root/"b","person_id,event\n001,x\n003,y\n001,z\n")
+                p=profile([a,b],folder,os.getenv("TEST_ENGINE","sqlite"),previous=previous)
+                return p, dict(evaluate(p,forms), run=folder.name,
+                               evidence={**forms, "purpose":"", "freshness":"unknown"})
+            reference,good=measure(root/"a","person_id,event\n001,x\n002,y\n001,z\n")
+            child="person_id,event\n001,x\n003,y\n001,z\n"
+            cached,bad=measure(root/"b",child,reference)
+            fresh,_=measure(root/"c",child)
+            self.assertEqual([t["statistics_reused"] for t in cached["tables"]],[True,False])
+            cached["tables"][0]["statistics_reused"]=False
+            self.assertEqual(cached,fresh)
         self.assertEqual(good["automatic"]["coverage"],bad["automatic"]["coverage"])
         self.assertGreater(good["automatic"]["score"],bad["automatic"]["score"])
+        comparison = compare(good, bad)
+        self.assertTrue(comparison["comparable"])
+        changes = comparison["changes"]
+        self.assertTrue(any(item["scope"] == "table" and item["label"] == "events.csv" for item in changes))
+        self.assertTrue(any(item["scope"] == "automatic" and item["scores"][1] < item["scores"][0]
+                            for item in changes if None not in item["scores"]))
 
     def test_missing_and_mismatched_source_have_different_scores(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -196,7 +196,8 @@ class Upload(Handler):
 class Runs(Handler):
     async def post(self,id,kind):
         b=self.body()
-        self.finish(await self.call(queue,self.store,id,kind,b.get("request_id"),b.get("form"),b.get("profile")))
+        self.finish(await self.call(queue,self.store,id,kind,b.get("request_id"),b.get("form"),b.get("profile"),
+                                    upload_seconds=b.get("upload_seconds")))
 
 
 class Result(Handler):

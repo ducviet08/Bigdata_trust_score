@@ -378,6 +378,27 @@ function draw() {
 }
 
 function renderProfile(panel, p) {
+  if (p.performance) {
+    const performance = details("Hiệu năng profiling");
+    const stageLabels = {
+      fetch_and_hash: "Đọc tệp vào worker và tính checksum",
+      expand: "Giải nén và kiểm tra",
+      prepare: "Chuẩn hóa định dạng",
+      profile: "Profiling",
+      verify_source: "Đối chiếu nguồn"
+    };
+    const stages = Object.entries(p.performance.stage_seconds)
+      .map(([key, seconds]) => [stageLabels[key], fmt(seconds)]);
+    if (p.performance.upload_seconds != null) {
+      stages.unshift(["Tải lên từ trình duyệt (lượt này)", fmt(p.performance.upload_seconds)]);
+    }
+    performance.append(gridTable(["Giai đoạn", "Giây"], stages));
+    const peak = value => value == null ? "Chưa đo" : fmtBytes(value);
+    performance.append(node("p", "RAM cao nhất quan sát được · " + peak(p.performance.sampled_peak_rss_bytes)
+      + " · Dung lượng tạm cao nhất quan sát được · " + peak(p.performance.sampled_peak_temp_bytes)));
+    performance.append(node("p", "Số bảng dùng lại thống kê · " + p.tables.filter(t => t.statistics_reused).length));
+    panel.append(performance);
+  }
   const s = p.source_verification;
   if (s) {
     const c = card("Xác minh nguồn");
@@ -481,6 +502,9 @@ function renderAutomatic(panel, p, preset) {
 }
 
 function renderScores(panel, r) {
+  if (r.performance?.stage_seconds.score != null) {
+    panel.append(node("p", "Thời gian đọc profile và tính điểm · " + fmt(r.performance.stage_seconds.score) + " giây"));
+  }
   const dash = node("div", undefined, "score-dashboard");
   dash.append(scoreGauge(r.dataset.score, r.dataset.coverage));
 
@@ -526,6 +550,21 @@ function renderScores(panel, r) {
       ? "So với lần trước: điểm " + fmt(x.delta) + " · thay đổi độ bao phủ " + fmt(x.coverage_delta) + " điểm %."
       : "Chính sách hoặc phạm vi đã đổi; hai lần đánh giá có cấu hình khác nhau.";
     panel.append(node("p", cmpText, x.alert ? "warn" : "info-banner"));
+    if (x.comparable && x.changes?.length) {
+      const scopeLabels = { table: "Bảng", automatic: "Tiêu chí tự động", manual: "Tiêu chí người dùng" };
+      const breakdown = details("Bảng và tiêu chí thay đổi");
+      breakdown.open = true;
+      const formatCoverage = value => value == null ? "Không áp dụng" : fmt(value) + "%";
+      breakdown.append(gridTable(
+        ["Phạm vi", "Bảng hoặc tiêu chí", "Điểm trước → sau", "Độ bao phủ trước → sau"],
+        x.changes.map(change => [
+          scopeLabels[change.scope], change.label,
+          change.scores.map(scoreLabel).join(" → "),
+          change.coverages.map(formatCoverage).join(" → ")
+        ])
+      ));
+      panel.append(breakdown);
+    }
   }
 
   if (r.dataset?.dimensions) {
@@ -774,12 +813,15 @@ const fmtBytes = bytes => {
 };
 
 async function transfer(version, files) {
+  const started = performance.now();
+  let uploaded = false;
   for (let i = 0; i < version.files.length; i++) {
     const m = version.files[i];
     const target = await api(path(version.id) + "/files/" + i + "/session", "POST", {});
     if (target.complete) continue;
     const f = files.find(x => x.name === m.name && x.size === m.size);
     if (!f) throw Error("Thiếu tệp trong manifest: " + m.name);
+    uploaded = true;
 
     const chunkSize = target.chunk_size || 16 * 1048576;
     if (!target.direct && target.chunked && f.size > chunkSize) {
@@ -806,7 +848,9 @@ async function transfer(version, files) {
       if (!r.ok) throw Error("Tải tệp lỗi: " + f.name + " (HTTP " + r.status + ")");
     }
   }
-  await api(path(version.id) + "/runs/profile", "POST", { request_id: rid() });
+  const request = { request_id: rid() };
+  if (uploaded) request.upload_seconds = (performance.now() - started) / 1000;
+  await api(path(version.id) + "/runs/profile", "POST", request);
   await openVersion(version.id, "evidence");
 }
 

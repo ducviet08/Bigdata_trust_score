@@ -57,8 +57,11 @@ class Store:
                 "SELECT body FROM versions WHERE json_extract(body,'$.state') IN ('queued','running') ORDER BY rowid")]
 
     def previous_score(self,v):
-        if v["latest"]:
-            return v["latest"]
+        return self.previous_result(v, "latest")
+
+    def previous_result(self,v,field):
+        if v.get(field):
+            return v[field]
         if self.cloud:
             from google.cloud.firestore_v1.base_query import FieldFilter
             versions=(s.to_dict() for s in self.docs.where(
@@ -68,9 +71,9 @@ class Store:
                 versions=[json.loads(r[0]) for r in db.execute(
                     "SELECT body FROM versions WHERE json_extract(body,'$.dataset')=?",
                     (v["dataset"],))]
-        prior=max((x for x in versions if x["created"]<v["created"] and x["latest"]),
+        prior=max((x for x in versions if x["created"]<v["created"] and x.get(field)),
                   key=lambda x:x["created"],default=None)
-        return prior["latest"] if prior else None
+        return prior[field] if prior else None
 
     def mutate(self,id,fn):
         if self.cloud:

@@ -34,6 +34,8 @@ DOMAINS = {
                  description="Dùng baseline trung tính hiện tại; mô tả domain để người đọc hiểu bối cảnh. Baseline này chưa được hiệu chỉnh cho ngành cụ thể."),
 }
 DEFAULT_DOMAIN = DOMAINS["other"]
+MANUAL_LEVELS = (0, 25, 50, 75, 100)
+BINARY_LEVELS = {"uniform_access": (0, 100), "bucket_iam": (0, 100)}
 FIELDS = {"source","snapshot","owner","contact","owner_review","source_verified","upstream",
           "security","access","docs","freshness","fresh_due","fresh_ontime","incident_log",
           "minor","medium","severe","open_minor","open_medium","open_severe","tables","purpose",
@@ -139,6 +141,24 @@ def validate_label_ratings(submitted):
             if type(rating) not in (int,float) or not 0<=rating<=100:
                 raise ValueError(f"{labels[key]}: điểm phải nằm trong khoảng 0–100.")
     return submitted
+
+
+def validate_new_rating_levels(ratings, previous):
+    """Allow a legacy score only when unchanged from the latest saved assessment."""
+    previous_labels = previous.get("label_ratings")
+    reused_legacy = False
+    for criterion, labels in ratings.items():
+        for key, rating in labels.items():
+            levels = BINARY_LEVELS.get(key, MANUAL_LEVELS)
+            if rating in levels:
+                continue
+            old_rating = (previous.get("ratings", {}).get(criterion) if previous_labels is None
+                          else previous_labels.get(criterion, {}).get(key))
+            if rating != old_rating:
+                options = ", ".join(map(str, levels))
+                raise ValueError(f"{METADATA_LABELS[criterion][key]}: hãy chọn một trong các mức {options}.")
+            reused_legacy = True
+    return reused_legacy
 
 
 def check(label,score=None,weight=1,detail="",na=False,scope="dataset"):
