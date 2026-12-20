@@ -70,6 +70,26 @@
             </label>
           </div>
 
+          <div class="form-grid">
+            <label class="field">
+              <span class="field-label">Lĩnh vực đánh giá <span class="req">*</span></span>
+              <select id="intakeDomain" required>
+                <option value="" selected disabled>Chọn một lĩnh vực</option>
+                <option value="healthcare">Y tế</option>
+                <option value="finance">Tài chính / ngân hàng</option>
+                <option value="public_data">Dữ liệu công</option>
+                <option value="research">Nghiên cứu</option>
+                <option value="commerce">Thương mại / bán lẻ</option>
+                <option value="iot">IoT / cảm biến</option>
+                <option value="other">Khác (mô tả thêm)</option>
+              </select>
+            </label>
+            <label class="field" id="intakeDomainDescriptionRow" hidden>
+              <span class="field-label">Mô tả lĩnh vực <span class="req">*</span></span>
+              <input id="intakeDomainDescription" maxlength="1000" placeholder="Ví dụ: logistics, giáo dục, năng lượng…">
+            </label>
+          </div>
+
           <details class="advanced-options">
             <summary>
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -107,7 +127,7 @@
                 </svg>
               </div>
               <div class="drop-title">Kéo thả hoặc chọn bảng dữ liệu / tệp ZIP</div>
-              <small class="drop-hint">Hỗ trợ CSV, TSV, Parquet, Excel, JSON/JSONL, ZIP · Tối đa 64 bảng, 10 GiB mỗi tệp (tổng 50 GiB). Hỗ trợ tải phân mảnh &amp; tiếp tục khi gián đoạn.</small>
+              <small class="drop-hint">Hỗ trợ CSV, TSV, Parquet, Excel, JSON/JSONL, ZIP · Tối đa 64 bảng, 10 GiB mỗi tệp (tổng 50 GiB). JSON object lồng được tách cột; mảng giữ dạng JSON text. Parquet cần DuckDB và hiện chỉ nhận cột vô hướng.</small>
             </div>
           </label>
 

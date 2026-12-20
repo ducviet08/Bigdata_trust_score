@@ -184,7 +184,7 @@ Mỗi kết quả cần một người kiểm tra chéo. Các mục vận hành 
 
 - [x] README gốc là cửa vào và hướng dẫn chạy Workspace duy nhất.
 - [ ] Hướng dẫn build, cấu hình local, deployment GCP hiện tại (project/region theo môi trường nhóm, không secret), IAP access, upload, scoring, exports, logs, retry/rollback.
-- [ ] Nêu yêu cầu dữ liệu/format/giới hạn và cách flatten JSON nested; cảnh báo PII; cách chuẩn bị Olist/data_100k.
+- [x] Ghi luồng format, giới hạn, flatten JSON nested, cách dùng array, cảnh báo PII và kết quả schema `data_100k` trong [luồng xử lý dữ liệu đầu vào](luồng%20xử%20lý%20dữ%20liệu%20đầu%20vào.md); cần xác nhận tải lớn end-to-end trên GCP.
 - [ ] Nêu công thức/coverage và từng giới hạn chín tiêu chí, ML/incident validation status.
 - [ ] README chỉ trích số liệu thực nghiệm có artifact/reproduction command/commit đi kèm; bỏ hoặc đánh dấu số liệu thuộc app cũ.
 - **Nghiệm thu:** thành viên khác làm fresh-start theo docs; đối chiếu các lệnh với image và deployment thật; không có stale/conflicting instruction.

@@ -34,11 +34,24 @@ DOMAINS = {
                  description="Dùng baseline trung tính hiện tại; mô tả domain để người đọc hiểu bối cảnh. Baseline này chưa được hiệu chỉnh cho ngành cụ thể."),
 }
 DEFAULT_DOMAIN = DOMAINS["other"]
+MANUAL_LEVELS = (0, 25, 50, 75, 100)
+BINARY_LEVELS = {"uniform_access": (0, 100), "bucket_iam": (0, 100)}
 FIELDS = {"source","snapshot","owner","contact","owner_review","source_verified","upstream",
           "security","access","docs","freshness","fresh_due","fresh_ontime","incident_log",
           "minor","medium","severe","open_minor","open_medium","open_severe","tables","purpose",
           "ratings","manual_weights","domain","domain_description","label_ratings"}
 ATTEST = ("owner_review","source_verified","upstream","security","access","docs","incident_log")
+
+
+def validate_domain(domain, description=""):
+    if not isinstance(domain,str) or domain not in DOMAINS:
+        raise ValueError("Lĩnh vực đánh giá không hợp lệ.")
+    if not isinstance(description,str) or len(description)>1000:
+        raise ValueError("Mô tả lĩnh vực không hợp lệ hoặc quá dài.")
+    description=description.strip()
+    if domain=="other" and not description:
+        raise ValueError("Hãy mô tả lĩnh vực khi chọn ‘Khác’.")
+    return domain, description if domain=="other" else ""
 
 
 def validate(form, profile):
@@ -77,17 +90,9 @@ def validate(form, profile):
             raise ValueError(f"{LABELS[key]}: điểm tự đánh giá phải nằm trong khoảng 0–100.")
         if key in MANUAL:
             out["ratings"][key] = rating
-    domain = form.get("domain")
-    if not isinstance(domain,str) or domain not in DOMAINS:
-        raise ValueError("Lĩnh vực đánh giá không hợp lệ.")
-    domain_description=form.get("domain_description","")
-    if not isinstance(domain_description,str) or len(domain_description)>1000:
-        raise ValueError("Mô tả lĩnh vực không hợp lệ hoặc quá dài.")
-    domain_description=domain_description.strip()
-    if domain=="other" and not domain_description:
-        raise ValueError("Hãy mô tả lĩnh vực khi chọn ‘Khác’.")
+    domain, description = validate_domain(form.get("domain"), form.get("domain_description",""))
     out["domain"] = domain
-    out["domain_description"] = domain_description if domain=="other" else ""
+    out["domain_description"] = description
     weights = DOMAINS[domain]["weights"]
     out["manual_weights"] = {key:weights[key] for key in MANUAL}
     submitted = form.get("label_ratings")
@@ -136,6 +141,24 @@ def validate_label_ratings(submitted):
             if type(rating) not in (int,float) or not 0<=rating<=100:
                 raise ValueError(f"{labels[key]}: điểm phải nằm trong khoảng 0–100.")
     return submitted
+
+
+def validate_new_rating_levels(ratings, previous):
+    """Allow a legacy score only when unchanged from the latest saved assessment."""
+    previous_labels = previous.get("label_ratings")
+    reused_legacy = False
+    for criterion, labels in ratings.items():
+        for key, rating in labels.items():
+            levels = BINARY_LEVELS.get(key, MANUAL_LEVELS)
+            if rating in levels:
+                continue
+            old_rating = (previous.get("ratings", {}).get(criterion) if previous_labels is None
+                          else previous_labels.get(criterion, {}).get(key))
+            if rating != old_rating:
+                options = ", ".join(map(str, levels))
+                raise ValueError(f"{METADATA_LABELS[criterion][key]}: hãy chọn một trong các mức {options}.")
+            reused_legacy = True
+    return reused_legacy
 
 
 def check(label,score=None,weight=1,detail="",na=False,scope="dataset"):

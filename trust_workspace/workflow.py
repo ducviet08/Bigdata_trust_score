@@ -10,7 +10,8 @@ from pathlib import Path
 
 from formats import EXTENSIONS,prepare
 from sources import validate_url,verify
-from model import evaluate, validate
+from run_metrics import RunMetrics
+from model import evaluate, validate, validate_domain, validate_new_rating_levels
 from profiling import MAX_FILE, MAX_FILES, MAX_TOTAL, MIB, expand, explain_name_error, profile, sha, valid_name
 
 
@@ -61,24 +62,31 @@ def _validate_manifest(manifest):
     return files
 
 
-def create(store,title,manifest,source_url="",sheets=None,json_field="",comparison_key=""):
+def create(store,title,manifest,source_url="",sheets=None,json_field="",comparison_key="",*,domain=None,domain_description=""):
     title,source_url,sheets,json_field,comparison_key=_validate_options(title,source_url,sheets,json_field,comparison_key)
     files=_validate_manifest(manifest)
     dataset=hashlib.sha256(title.casefold().encode()).hexdigest()
     v=dict(id=uid(),source_url=source_url,sheets=sheets,json_field=json_field,comparison_key=comparison_key,dataset=dataset,title=title,files=files,created=time.time(),state="uploading",job=None,
            profile=None,latest=None,history=[],error=None)
+    if domain is not None or domain_description != "":
+        v["domain"],v["domain_description"]=validate_domain(domain,domain_description)
     store.create(v)
     return v
 
 
-def update_input(store,id,title,manifest=None,source_url="",sheets=None,json_field="",comparison_key=""):
+def update_input(store,id,title,manifest=None,source_url="",sheets=None,json_field="",comparison_key="",*,domain=None,domain_description=""):
     title,source_url,sheets,json_field,comparison_key=_validate_options(title,source_url,sheets,json_field,comparison_key)
     files=_validate_manifest(manifest) if manifest is not None else None
+    domain_settings = None
+    if domain is not None or domain_description != "":
+        domain_settings=validate_domain(domain,domain_description)
     dataset=hashlib.sha256(title.casefold().encode()).hexdigest()
     def edit(v):
         if v["state"] in ("queued","running") and v.get("job") and time.time()-v["job"]["updated"]<7200:
             raise Conflict("Phiên bản đang có một job.")
         v.update(title=title,dataset=dataset,source_url=source_url,sheets=sheets,json_field=json_field,comparison_key=comparison_key,error=None)
+        if domain_settings is not None:
+            v["domain"],v["domain_description"]=domain_settings
         if files is not None:
             v["files"]=files
             v["state"]="uploading"
@@ -127,11 +135,15 @@ def item(store,id,index):
     return v["files"][index]
 
 
-def queue(store,id,kind,request_id,form=None,expected_profile=None):
+def queue(store,id,kind,request_id,form=None,expected_profile=None,*,upload_seconds=None):
     if kind not in ("profile","score") or not isinstance(request_id,str) or not re.fullmatch("[a-f0-9]{32}",request_id):
         raise ValueError("Mã lần chạy không hợp lệ.")
     v=store.get(id)
+    previous_score_key = v.get("latest")
+    reused_legacy = False
     if kind=="profile":
+        if upload_seconds is not None and (type(upload_seconds) not in (int,float) or not 0 <= upload_seconds <= 86400):
+            raise ValueError("Thời gian tải lên không hợp lệ.")
         for f in v["files"]:
             if store.blob_size(raw(id,f["name"]))!=f["size"]:
                 raise Conflict("Chưa nhận đủ tệp theo manifest.")
@@ -140,6 +152,10 @@ def queue(store,id,kind,request_id,form=None,expected_profile=None):
         if not v["profile"] or expected_profile!=v["profile"]:
             raise Conflict("Kết quả profiling đã thay đổi. Hãy tải lại biểu mẫu.")
         fp=validate(form,store.read_json(v["profile"]))
+        if not (v["job"] and v["job"]["id"] == request_id) and not any(
+                entry["id"] == request_id for entry in v["history"]):
+            previous = store.read_json(previous_score_key).get("evidence", {}) if previous_score_key else {}
+            reused_legacy = validate_new_rating_levels(fp["label_ratings"], previous)
     payload=json.dumps(fp,sort_keys=True,ensure_ascii=False).encode()
     signature=hashlib.sha256(payload).hexdigest()
     form_key=None
@@ -160,10 +176,16 @@ def queue(store,id,kind,request_id,form=None,expected_profile=None):
             return False
         if kind=="score" and v["profile"]!=expected_profile:
             raise Conflict("Kết quả profiling đã thay đổi.")
+        if reused_legacy and v.get("latest") != previous_score_key:
+            raise Conflict("Điểm đã lưu thay đổi. Hãy tải lại biểu mẫu.")
+        if kind=="score" and v.get("domain") and (v["domain"],v["domain_description"])!=(fp["domain"],fp["domain_description"]):
+            raise Conflict("Lĩnh vực đánh giá đã thay đổi. Hãy tải lại biểu mẫu.")
         if v["state"] in ("queued","running") and time.time()-v["job"]["updated"]<7200:
             raise Conflict("Phiên bản đang có một job.")
         v.update(state="queued",error=None,job=dict(id=request_id,kind=kind,updated=time.time(),
                  signature=signature,form=form_key,profile=v["profile"],lease=None))
+        if kind=="profile" and upload_seconds is not None:
+            v["job"]["upload_seconds"] = round(upload_seconds, 6)
         return True
     new=store.mutate(id,mark)
     if new and store.cloud:
@@ -199,27 +221,52 @@ def execute(store,id,run_id):
             with tempfile.TemporaryDirectory() as tmp:
                 folder=Path(tmp); incoming=folder/"input"; expanded=folder/"expanded"
                 incoming.mkdir(); expanded.mkdir()
-                paths=[]; manifest=[]
-                for f in v["files"]:
-                    path=incoming/f["name"]; store.fetch(raw(id,f["name"]),path)
-                    if path.stat().st_size!=f["size"]:
-                        raise ValueError("Tệp thay đổi so với manifest.")
-                    paths.append(path); manifest.append({**f,"sha256":sha(path)})
-                documents=[]
-                files=expand(paths,expanded,documentation=documents)
-                sheets=v.get("sheets",[]); field=v.get("json_field","")
-                engine=os.getenv("PROFILE_ENGINE","duckdb")
-                prepared=prepare(files,folder/"tables",sheets,field,native_duckdb=(engine=="duckdb"))
-                data=profile(files,folder,engine=engine,prepared=prepared)
-                data["source_verification"]=verify(v.get("source_url",""),prepared,folder/"reference",v.get("comparison_key",""),sheets,field)
-                evidence={r["name"]:r for r in data["source_verification"]["files"]}
-                for table in data["tables"]:
-                    table["source_evidence"]=evidence.get(table["name"],{})
-                data.update(manifest=manifest,documentation_files=documents,version=id,run=run_id,observed_at=time.time(),
-                            storage_controls=store.observed_controls(),storage_backend="gcs" if store.cloud else "local")
+                with RunMetrics(folder) as metrics:
+                    paths=[]; manifest=[]
+                    with metrics.stage("fetch_and_hash"):
+                        for f in v["files"]:
+                            path=incoming/f["name"]; store.fetch(raw(id,f["name"]),path)
+                            if path.stat().st_size!=f["size"]:
+                                raise ValueError("Tệp thay đổi so với manifest.")
+                            paths.append(path); manifest.append({**f,"sha256":sha(path)})
+                    documents=[]
+                    with metrics.stage("expand"):
+                        files=expand(paths,expanded,documentation=documents)
+                    sheets=v.get("sheets",[]); field=v.get("json_field","")
+                    engine=os.getenv("PROFILE_ENGINE","duckdb")
+                    compare_content = bool(v.get("source_url") and v.get("comparison_key"))
+                    parquet = (engine == "duckdb" and os.getenv("JSON_TABLE_FORMAT") == "parquet"
+                               and not compare_content)
+                    with metrics.stage("prepare"):
+                        prepared=prepare(files,folder/"tables",sheets,field,native_duckdb=(engine=="duckdb"),
+                                         json_parquet=parquet)
+                    with metrics.stage("profile"):
+                        previous_key=store.previous_result(v, "profile")
+                        previous=None
+                        if previous_key:
+                            try:
+                                previous=store.read_json(previous_key)
+                            except Exception:
+                                logging.warning("Previous profile unavailable; recomputing statistics.", exc_info=True)
+                        if previous and previous.get("json_field") != field:
+                            previous=None
+                        data=profile(files,folder,engine=engine,prepared=prepared,previous=previous)
+                    with metrics.stage("verify_source"):
+                        data["source_verification"]=verify(v.get("source_url",""),prepared,folder/"reference",v.get("comparison_key",""),sheets,field)
+                    evidence={r["name"]:r for r in data["source_verification"]["files"]}
+                    for table in data["tables"]:
+                        table["source_evidence"]=evidence.get(table["name"],{})
+                    data.update(manifest=manifest,documentation_files=documents,version=id,run=run_id,observed_at=time.time(),
+                                json_field=field, storage_controls=store.observed_controls(),
+                                storage_backend="gcs" if store.cloud else "local")
+                data["performance"] = metrics.report()
+                if "upload_seconds" in job:
+                    data["performance"]["upload_seconds"] = job["upload_seconds"]
         else:
-            form=store.read_json(job["form"])
-            data=evaluate(store.read_json(job["profile"]),form)
+            with RunMetrics() as metrics, metrics.stage("score"):
+                form=store.read_json(job["form"])
+                data=evaluate(store.read_json(job["profile"]),form)
+            data["performance"] = metrics.report()
             data.update(version=id,run=run_id,observed_at=time.time(),profile=job["profile"],evidence=form)
             previous=store.previous_score(v)
             if previous:
@@ -266,6 +313,21 @@ def compare(prior,current):
     a,b=prior["dataset"],current["dataset"]
     delta=round(b["score"]-a["score"],2) if comparable and None not in (a["score"],b["score"]) else None
     coverage=round(b["coverage"]-a["coverage"],2)
+    changes = []
+    if comparable:
+        groups = [("table", prior.get("tables", {}), current.get("tables", {}))]
+        for section in ("automatic", "manual"):
+            groups.append((section, prior.get(section, {}).get("dimensions", {}),
+                           current.get(section, {}).get("dimensions", {})))
+        for scope, before_items, after_items in groups:
+            for key in sorted(before_items.keys() & after_items.keys()):
+                before, after = before_items[key], after_items[key]
+                scores = [before["score"], after["score"]]
+                coverages = [before["coverage"], after["coverage"]]
+                if scores[0] != scores[1] or coverages[0] != coverages[1]:
+                    changes.append(dict(scope=scope, label=after.get("label", key),
+                                        scores=scores, coverages=coverages))
     return dict(previous_run=prior["run"],comparable=comparable,delta=delta,coverage_delta=coverage,
+                changes=changes,
                 alert=comparable and (coverage<=-10 or (delta is not None and delta<=-5 and abs(coverage)<.01)))
 

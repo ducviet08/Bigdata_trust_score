@@ -31,7 +31,7 @@ flowchart LR
 | Giao diện | `trust_workspace/static/index.html`, `app.js`, `style.css` | Nhận tên dataset, domain, file; upload; hiển thị trạng thái, metadata, biểu mẫu bằng chứng, điểm, lịch sử và JSON report. |
 | API | `trust_workspace/server.py` | Phục vụ trang tĩnh và endpoint `/api/versions...`; xác thực IAP assertion trên GCP; giới hạn request và kiểm tra nguồn gọi ở local. API điều phối chứ không trực tiếp làm profiling nặng. |
 | Điều phối/nghiệp vụ | `trust_workspace/workflow.py` | Kiểm tra manifest, tạo version, nhận upload session, đưa profile/score vào queue, ngăn chạy trùng, worker claim job, ghi result và cập nhật history. |
-| Đọc dữ liệu | `formats.py`, `profiling.py`, `sources.py` | Đọc/chuẩn hóa CSV, TSV, Parquet, Excel, JSON, JSONL, ZIP; tính metadata/chất lượng; đối chiếu nguồn khi có thể. |
+| Đọc dữ liệu | `formats.py`, `profiling.py`, `sources.py` | Đọc/chuẩn hóa CSV, TSV, Parquet vô hướng, Excel, JSON/JSONL (object lồng flatten, array giữ JSON text), ZIP; tính metadata/chất lượng; đối chiếu nguồn khi có thể. |
 | Tính điểm | `trust_workspace/model.py` | Kiểm tra biểu mẫu, áp rule và trọng số theo domain, tổng hợp điểm/coverage/trạng thái, trả nguyên nhân và blockers. Đây là rules-based, chưa phải ML. |
 | Lưu trữ | `trust_workspace/storage.py` | Local: SQLite và blob trên volume. GCP: Firestore cho metadata/state và Cloud Storage cho raw/profile/report. |
 | Worker | `trust_workspace/worker.py` | Chạy độc lập với web để profiling/chấm điểm; local worker poll queue, Cloud Run Job xử lý version/run được yêu cầu. |

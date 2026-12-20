@@ -4,13 +4,15 @@ services:
     build: .
     image: data-trust-workspace:local
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${TRUST_WORKSPACE_PORT:-8080}:8080"
     volumes:
       - state:/state
     restart: unless-stopped
   worker:
     build: .
     image: data-trust-workspace:local
+    environment:
+      JSON_TABLE_FORMAT: ${JSON_TABLE_FORMAT:-csv}
     command: ["worker.py"]
     volumes:
       - state:/state

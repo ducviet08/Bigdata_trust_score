@@ -65,9 +65,9 @@ class Handler(tornado.web.RequestHandler):
             raise tornado.web.HTTPError(400)
         return value
 
-    async def call(self,fn,*args):
+    async def call(self,fn,*args,**kwargs):
         try:
-            return await asyncio.to_thread(fn,*args)
+            return await asyncio.to_thread(fn,*args,**kwargs)
         except (Conflict,FileExistsError) as exc:
             self.problem(409,str(exc))
         except KeyError:
@@ -98,7 +98,8 @@ class Versions(Handler):
 
     async def post(self):
         b=self.body()
-        v=await self.call(create,self.store,b.get("title"),b.get("files"),b.get("source_url",""),b.get("sheets"),b.get("json_field",""),b.get("comparison_key",""))
+        v=await self.call(create,self.store,b.get("title"),b.get("files"),b.get("source_url",""),b.get("sheets"),b.get("json_field",""),b.get("comparison_key",""),
+                          domain=b.get("domain"),domain_description=b.get("domain_description",""))
         self.set_status(201); self.finish(v)
 
 
@@ -114,7 +115,8 @@ class Version(Handler):
 class VersionInput(Handler):
     async def put(self,id):
         b=self.body()
-        v=await self.call(update_input,self.store,id,b.get("title"),b.get("files"),b.get("source_url",""),b.get("sheets"),b.get("json_field",""),b.get("comparison_key",""))
+        v=await self.call(update_input,self.store,id,b.get("title"),b.get("files"),b.get("source_url",""),b.get("sheets"),b.get("json_field",""),b.get("comparison_key",""),
+                          domain=b.get("domain"),domain_description=b.get("domain_description",""))
         self.finish(v)
 
 
@@ -194,7 +196,8 @@ class Upload(Handler):
 class Runs(Handler):
     async def post(self,id,kind):
         b=self.body()
-        self.finish(await self.call(queue,self.store,id,kind,b.get("request_id"),b.get("form"),b.get("profile")))
+        self.finish(await self.call(queue,self.store,id,kind,b.get("request_id"),b.get("form"),b.get("profile"),
+                                    upload_seconds=b.get("upload_seconds")))
 
 
 class Result(Handler):

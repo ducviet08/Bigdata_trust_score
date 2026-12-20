@@ -1,4 +1,5 @@
 import importlib.util
+import csv
 import io
 import json
 import os
@@ -83,9 +84,9 @@ class FormatTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_url(url)
         p=self.root/"bad.json";p.write_text('[{"nested":[1]}]')
-        with self.assertRaises(ValueError) as ctx:
-            prepare([p],self.root/"bad")
-        self.assertIn("nested",str(ctx.exception))
+        prepared=prepare([p],self.root/"nested_json")
+        with prepared[0][0].open(encoding="utf-8",newline="") as stream:
+            self.assertEqual(list(csv.reader(stream)),[["nested"],["[1]"]])
         jl=self.root/"bad.jsonl";jl.write_text('{"a":1}\n{bad}\n')
         with self.assertRaises(ValueError) as ctx2:
             prepare([jl],self.root/"bad_jl")
@@ -97,6 +98,32 @@ class FormatTests(unittest.TestCase):
             expand([zpath],self.root/"exp")
         self.assertIn("sub/a.csv",str(ctx3.exception))
 
+    def test_nested_jsonl_flattens_objects_preserves_arrays_and_profiles(self):
+        path=self.root/"people.jsonl"
+        path.write_text(
+            '{"id":"001","address":{"city":"Hà Nội","postal":{"code":"10000"}},"tags":["a","b"]}\n'
+            '{"id":"002","address":{"city":"Huế"},"tags":[]}\n'
+            '{"id":"003","tags":[{"name":"c"}]}\n',encoding="utf-8")
+        work=self.root/"profile";work.mkdir()
+        result=profile([path],work,engine=os.getenv("TEST_ENGINE","sqlite"))
+        table=result["tables"][0]
+        self.assertEqual(table["rows"],3)
+        names=[column["name"] for column in table["columns"]]
+        self.assertEqual(names,["id","address.city","address.postal.code","tags"])
+        prepared=prepare([path],self.root/"prepared")
+        with prepared[0][0].open(encoding="utf-8",newline="") as stream:
+            rows=list(csv.reader(stream))
+        self.assertEqual(rows[1][3],'["a","b"]')
+        self.assertEqual(rows[3][3],'[{"name":"c"}]')
+
+    def test_nested_json_array_uses_same_flattening(self):
+        path=self.root/"people.json"
+        path.write_text('[{"id":1,"address":{"city":"Đà Nẵng"}}]',encoding="utf-8")
+        work=self.root/"profile_array";work.mkdir()
+        result=profile([path],work,engine=os.getenv("TEST_ENGINE","sqlite"))
+        self.assertEqual(result["tables"][0]["rows"],1)
+        self.assertEqual([c["name"] for c in result["tables"][0]["columns"]],["id","address.city"])
+
     @unittest.skipUnless(importlib.util.find_spec("openpyxl"),"requires openpyxl")
     def test_excel_selection(self):
         from openpyxl import Workbook
@@ -106,6 +133,22 @@ class FormatTests(unittest.TestCase):
         p=prepare([src],self.root/"sheets",["First"])
         self.assertEqual(len(p),1);self.assertEqual(p[0][3],"First")
         self.assertIn("1",p[0][0].read_text())
+
+    @unittest.skipUnless(importlib.util.find_spec("duckdb"), "requires duckdb")
+    def test_json_parquet_preserves_duckdb_statistics(self):
+        path = self.root / "people.jsonl"
+        path.write_text(
+            '{"id":"001","address":{"city":"Huế"},"tags":["a"],"active":true}\n'
+            '{"id":"002","address":{"city":""},"tags":[],"active":false}\n'
+            '{"id":"002","address":{"city":null},"tags":[],"active":false}\n', encoding="utf-8")
+        results = []
+        for mode in ("csv", "parquet"):
+            work = self.root / mode
+            prepared = prepare([path], work, native_duckdb=True, json_parquet=mode=="parquet")
+            self.assertEqual(prepared[0][0].suffix, "." + mode)
+            report = profile([path], work, "duckdb", prepared=prepared)
+            results.append({key: value for key, value in report["tables"][0].items() if key != "reader"})
+        self.assertEqual(*results)
 
     @unittest.skipUnless(importlib.util.find_spec("duckdb"),"requires duckdb")
     def test_parquet(self):
