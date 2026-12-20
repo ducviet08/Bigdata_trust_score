@@ -1,201 +1,127 @@
 # Task list hoàn thiện Enterprise Data Trust Scoring
 
-## 1. Mục đích và cách dùng
+## 1. Hướng thống nhất
 
-Danh sách này đối chiếu mã hiện tại với đề **Subject 19 – Enterprise Data Trust Scoring**. Chỉ giữ `trust_workspace/` làm ứng dụng và luồng sản phẩm đang phát triển. Mã Portal cũ đã được loại khỏi nhánh; stack Docker cũ trên máy local đã dừng và PostgreSQL/image/volume được giữ nguyên. Stack mới vẫn chạy độc lập; project GCP không bị thay đổi. Dữ liệu trong `data/` được giữ nguyên.
+Workspace Python và DuckDB là ứng dụng chính. Ưu tiên sửa tính đúng của điểm, bằng chứng và quy tắc nghiệp vụ trước khi mở rộng thuật toán. Đọc [mô hình và pipeline](huong%20phat%20trien%20va%20mo%20hinh%20cham%20diem.md) và [nguồn nghiên cứu](../References/references.md) trước khi thực hiện.
 
-Trạng thái ban đầu trong tài liệu là **Cần xác minh** trừ khi có bằng chứng chạy/test/deploy được lưu. Mã tính năng hoặc test case có trong repo chứng minh rằng code được viết, nhưng không chứng minh test pass trên bản cuối hoặc tính năng đang hoạt động trên GCP.
+- [ ] Chưa thực hiện hoặc chưa có bằng chứng nghiệm thu.
+- [~] Có nền tảng, còn việc phải xác minh.
+- [x] Đã nghiệm thu với kết quả và phiên bản được ghi lại.
 
-### Trạng thái sử dụng
+P0 là công việc ảnh hưởng tính đúng hoặc luồng chính. P1 là đánh giá và hoàn thiện đầu ra môn học. P2 là mở rộng có điều kiện. Các trạng thái hiện tại dựa trên đọc mã, cần log thử nghiệm để nghiệm thu.
 
-- `[ ] Chưa làm`
-- `[~] Đang làm / có nền nhưng còn khoảng trống`
-- `[x] Đã nghiệm thu bằng bằng chứng cụ thể`
-- `P0` chặn độ đúng hoặc an toàn; `P1` cần để đáp ứng mục tiêu/đầu ra đề; `P2` nâng chất lượng sau khi baseline đạt.
+## 2. Khoảng trống cần xử lý
 
-Task chỉ được đánh dấu `[x]` khi có artifact/evidence nêu ở cột nghiệm thu, không chỉ vì đã merge code.
+| Hiện trạng | Việc thay đổi |
+|---|---|
+| Có 9 chiều và vector domain, nhiều điểm vẫn là rating | Giữ baseline, tính từ bằng chứng có cấu trúc và có hạn |
+| Điểm tổng chỉ xuất khi đầy đủ hai nhóm | Tính điểm tạm theo trọng số hiệu dụng và hiển thị coverage |
+| Manifest, URL, schema có thể được tính như bằng chứng đầy đủ | Tách định danh, xác minh nguồn, truy vết upstream và nội dung tài liệu |
+| Form có cấu hình bảng nhưng phép tính chưa dùng đầy đủ | Áp dụng required, key, check_refs, check_validity và trọng số bảng sau xác nhận |
+| Một số quy tắc gắn với tên Olist | Đưa vào profile nghiệp vụ có phiên bản, kiểm thử dataset khác |
+| Freshness và incident chưa tính từ các trường số đếm hiện có | Tính từ lịch và sổ sự cố đủ phạm vi, giữ UNKNOWN nếu thiếu |
+| So sánh chủ yếu score và coverage | Lưu metric, scope và policy; phát hiện thay đổi từng metric |
+| Chưa có mô hình học và tập nhãn kiểm chứng | Thiết kế thực nghiệm theo thời gian, báo giới hạn khi thiếu nhãn |
 
-## 2. Ưu tiên hoàn thiện hệ thống hiện tại
+## 3. Thực hiện tuần tự
 
-Execution ZIP ngày 03/12/2026 là lỗi dữ liệu thử cũ theo xác nhận của nhóm; lưu trong tài liệu kiểm kê để tham khảo nếu tái hiện, không coi là blocker hiện tại.
+### T0 — Chốt contract và công thức · P0
 
-### P0.1 — Hoàn tất hồ sơ domain rules-based (đang triển khai)
+- [ ] Chốt mục đích Olist doanh thu lịch sử, định nghĩa bảng, khóa, quan hệ, phạm vi thời gian và điều kiện bắt buộc.
+- [ ] Chốt 9 chiều, vector domain, trọng số nhóm Quality và các check tại tài liệu thiết kế. Ghi phiên bản, lý do và người duyệt.
+- [ ] Định nghĩa kết quả check gồm ID, scope, passed/total, score, trạng thái, nguồn, thời điểm, trọng số và lý do.
+- [ ] Chốt PASS, FAIL, UNKNOWN, NOT_APPLICABLE; quy tắc hết hạn và lỗi thực thi chuyển UNKNOWN. Phân biệt coverage bằng chứng và coverage mẫu.
+- [ ] Viết ví dụ JSON và bảng tính tay cho đầy đủ, thiếu, không áp dụng và lỗi bắt buộc.
 
-- [x] UI cung cấp sáu domain hiện có và `other`; domain là lựa chọn bắt buộc khi chấm.
-- [x] `other` yêu cầu mô tả; API/model validate domain và mô tả trước khi chấm.
-- [x] Y tế, finance, commerce có vector đề xuất riêng; `public_data`, `research`, `iot` giữ vector cũ; `other` dùng baseline chung.
-- [x] Report giữ domain/vector/mô tả other; compare không coi domain hoặc mô tả other khác nhau là cùng policy.
-- [~] Backend unittest đã kiểm tra domain thiếu/invalid, từng vector, other thiếu/có mô tả, report/compare và tổng vector (16 tests pass trên DuckDB); cần kiểm tra thủ công giao diện trình duyệt trước nghiệm thu.
-- [ ] Nhóm/giảng viên duyệt các baseline; tỷ lệ hiện tại là giả thuyết prototype, không phải trọng số pháp lý/ngành.
-- **Nghiệm thu:** test/log và report thử theo từng domain; các kết quả thiếu evidence vẫn đúng coverage/provisional; history cũ còn đọc được.
+**Nghiệm thu** Có contract và rubric được nhóm duyệt, tổng trọng số đúng và ví dụ tính độc lập. T1 và T2 dùng cùng phiên bản contract.
 
-### P0.2 — Chứng minh rules-based end-to-end
+### T1 — Sửa profiling và kiểm tra dữ liệu · P0
 
-- [ ] Chạy local với dữ liệu nhỏ, tổng hợp/được phép: upload → profiling → evidence → score → history/report.
-- [ ] Tính tay ít nhất một trường hợp và so khớp 9 dimension, score, coverage, status, blockers.
-- [ ] Khi local đạt, chạy cùng kịch bản trên GCP; ghi version/run ID, commit/image revision, log và report đã loại thông tin nhạy cảm.
-- **Nghiệm thu:** có thể lặp lại quy trình và giải thích các điểm số.
+- [ ] Tạo golden dataset nhỏ có expected counts độc lập cho null, kiểu, miền, khóa đơn/ghép, FK và quy tắc nghiệp vụ.
+- [ ] Áp dụng cấu hình bảng đã xác nhận vào phép đo; tách gợi ý khỏi quy tắc có hiệu lực.
+- [ ] Đưa quy tắc Olist vào profile có version. Kiểm tra dataset ngoài Olist với cấu hình tường minh.
+- [ ] Phân biệt thiếu parent, không có tham chiếu áp dụng và tham chiếu vi phạm. Tính mỗi quan hệ một lần.
+- [ ] Áp dụng năm nhóm Quality và trọng số bảng theo contract. Ghi số đạt/tổng theo từng check.
 
-### P0.3 — Khóa triển khai và runbook GCP
+**Nghiệm thu** DuckDB khớp expected counts; kiểm thử bảng rỗng, khóa thiếu/trùng và FK mồ côi. Có báo cáo không tính trùng.
 
-- [ ] Hoàn tất các cấu hình còn `chưa xác minh` trong tài liệu kiểm kê Cloud: revision/image, service/job, IAM/IAP, bucket, Firestore, Artifact Registry.
-- [ ] Xác nhận quyền tối thiểu, xử lý lỗi/retry, rollback và hướng dẫn thành viên mới.
-- [ ] Không chạy deploy script chỉ để đọc cấu hình; script thay đổi tài nguyên Cloud.
-- **Nghiệm thu:** inventory có ngày/URL/revision và runbook khớp Console, không chứa secret/PII.
+### T2 — Tổng hợp điểm và trạng thái · P0
 
-> Thứ tự gấp: P0.1 kiểm chứng domain scoring → P0.2 luồng hoàn chỉnh → P0.3 GCP/vận hành → báo cáo/demo. ML để sau baseline rules-based.
-## 3. Hiện trạng so với yêu cầu Subject 19
+- [ ] Triển khai công thức trọng số hiệu dụng, coverage và điểm tạm tại mục 7 của thiết kế.
+- [ ] Giữ UNKNOWN trong mẫu số coverage; loại NOT_APPLICABLE có lý do. Xử lý trường hợp không có check áp dụng.
+- [ ] Lưu đóng góp từng check và từng chiều, policy/model version, evidence snapshot, engine và run ID.
+- [ ] Áp dụng điều kiện bắt buộc theo mục đích. Lỗi đã xác nhận ưu tiên hơn thiếu bằng chứng.
+- [ ] Viết test tính tay, test trọng số sai, test giảm coverage và test tính lại cùng đầu vào.
 
-| Yêu cầu đề | Trạng thái repo khi rà | Việc cần để đóng | Bằng chứng nghiệm thu |
-|---|---|---|---|
-| Mô hình đa chiều 9 tiêu chí | `[~]` `model.py` có 9 chiều; 4 có checks tự động, 5 chủ yếu dựa vào ratings người dùng; chưa nghiệm thu end-to-end | Chuẩn hóa đặc tả, nguồn evidence, trạng thái thiếu/N/A, versioning và validation | Rubric đã duyệt; test formula; report lưu model/domain/vector |
-| Phân loại domain và policy theo ngành | `[~]` UI/model có 6 domain cũ + `other` bắt buộc mô tả; domain chọn trong bước đánh giá, không nằm trong version/profile | Kiểm chứng UI/API/report/compare, duyệt ba vector mới; xem xét domain lưu tại version trong task riêng | Request/report giữ domain và vector; other thiếu mô tả bị chặn; history không so policy khác nhau |
-| Tính quality, provenance, freshness, security, governance | `[~]` Có profiling và evidence một phần | Hoàn chỉnh rules theo mục đích/dataset; tăng xác minh tự động; ghi rõ giới hạn | Golden dataset + báo cáo từng phép đo và evidence |
-| Tổng hợp score giải thích được | `[~]` Có score, coverage, detail và JSON | Kiểm thử công thức, đầu vào bất thường, trace weight và UI giải thích | Tính tay khớp report; lưu numerator/denominator/source/weights |
-| Phát hiện suy giảm đáng kể | `[~]` Có compare và threshold trong code/README | Kiểm thử cùng cấu hình, cấu hình khác, score drop, coverage drop, no baseline | Bộ scenario và log alert chính xác/không alert |
-| So sánh rule-based với learning-based | `[ ]` Workspace hiện là rules-based; chưa thấy scorer học máy | Ưu tiên hoàn thiện/đánh giá rules-based trước; ML là stretch task nếu còn thời gian và có labels phù hợp. Vì đề nêu so sánh, nếu không làm phải ghi rõ gap và xin giảng viên chấp thuận phạm vi | Báo cáo metric, split strategy, model card; không lấy synthetic làm incident thật |
-| Đánh giá liên hệ với sự cố đã biết | `[ ]/[~]` Có form incident, chưa thấy phân tích correlation trên nhãn thực | Có incident register/labels chuẩn; liên kết score trước sự cố và đánh giá thống kê | Dataset/evidence có nhãn, notebook/script, metric, giới hạn và kết luận |
-| Prototype | `[~]` Workspace có upload/profile/score/history | Kiểm thử end-to-end trên GCP và UX/error/recovery | Video/ảnh hoặc biên bản demo + version/run IDs và report tải xuống |
-| Solution specification | `[~]` Có `dac-ta-data-trust-scoring.md` dạng đề xuất | Cập nhật theo kiến trúc và code thực, phân biệt implemented/proposed | Đặc tả review xong, trace được với tính năng |
-| README build/deploy/configure/operate/use | `[~]` README root và Workspace có hướng dẫn; có điểm local/GCP cần đồng bộ | Chốt một README chính, bổ sung deployment đang chạy, troubleshooting, security, data, restore | Thành viên mới làm theo checklist được; deployment evidence |
-| Báo cáo LaTeX tiếng Việt >=20 trang IEEE 2 cột | `[ ]` Chưa thấy `.tex`/PDF trong repo rà soát | Viết, build, kiểm tra số trang/template, nội dung bám kết quả | `.tex`, bibliography/assets, PDF >=20 trang; build reproducible |
-| PPTX khoảng 30 phút | `[ ]` Chưa thấy `.pptx` trong repo rà soát | Thiết kế deck và kịch bản demo | `.pptx`, agenda/timing, demo rehearsal |
+**Nghiệm thu** Ví dụ 91,75 với coverage 80% và ví dụ Quality 96,65 khớp sai số làm tròn đã chốt. Báo cáo có thể tính lại từ check results.
 
-## 4. Workstream A — Chốt phạm vi, rubric và tính đúng của score (P0)
+### T3 — Hoàn thiện bằng chứng chín chiều · P0
 
-**Mục tiêu:** mọi điểm có công thức kiểm chứng được; không biến “không biết” thành “đạt”; điểm phù hợp với mục đích sử dụng.
+- [ ] Tách lineage nội bộ và upstream, lưu liên kết đầu vào, bước xử lý và đầu ra theo phiên bản.
+- [ ] Tách khai báo nguồn, định danh snapshot và kết quả đối chiếu nội dung.
+- [ ] Tính freshness theo lịch hoặc tuổi hữu ích, ghi rõ cách xử lý snapshot lịch sử.
+- [ ] Chuyển các chiều quản trị sang kết quả xác nhận có phạm vi, người xác nhận và thời hạn.
+- [ ] Đánh giá ownership và documentation theo rubric đã duyệt, đối chiếu phiên bản.
+- [ ] Tạo sổ sự cố theo ID, thời điểm xảy ra/biết, mức độ và trạng thái. Tính phạt trong cửa sổ 90 ngày khi sổ đủ phạm vi.
+- [ ] Kiểm thử bằng chứng hết hạn, thiếu, mâu thuẫn và sự cố trùng ID.
 
-### A1. Chốt ứng dụng và phạm vi nghiệm thu
+**Nghiệm thu** Chín chiều có lý do và bằng chứng; không coi khai báo chưa xác minh là kết quả đạt.
 
-- [ ] Xác nhận deployment GCP đang chạy đúng Workspace `trust_workspace/`.
-- [ ] Ghi service URL (nếu chia sẻ nội bộ), project/region, commit/image digest, Cloud Run service/job, store, IAP policy. Không ghi secret vào tài liệu.
-- [x] Đã chọn Workspace làm ứng dụng duy nhất; code Portal legacy đã gỡ, stack Docker cũ đã dừng, dữ liệu đầu vào và volume PostgreSQL legacy được giữ nguyên.
-- [ ] Chốt bộ dữ liệu thử nghiệm và mục đích (ví dụ Olist doanh thu). Với `data_100k`, chuẩn hóa JSONL lồng trước upload và chỉ dùng dữ liệu đã được phép/ẩn danh.
-- **Nghiệm thu:** sơ đồ deployment thực tế được đối chiếu console/gcloud và Cloud Logging; ghi ngày kiểm tra, commit/image ID, người kiểm tra. Nếu không có quyền kiểm tra thì ghi rõ “deployment do nhóm xác nhận, chưa kiểm chứng độc lập”.
+### T4 — Giao diện và luồng hoàn chỉnh · P0
 
-### A2. Đóng băng hợp đồng dữ liệu chấm
+- [ ] Hiển thị score tạm, coverage, trạng thái sử dụng và đóng góp theo chiều.
+- [ ] Cho phép xác nhận quy tắc, bổ sung bằng chứng và chấm lại cùng phiên bản.
+- [ ] Hiển thị lịch sử và report có policy, scope, lý do và thời điểm.
+- [ ] Chạy upload → profile → xác nhận → score → report trên dữ liệu mẫu; lưu run ID và kết quả.
 
-- [ ] Chuẩn hóa schema check/result: `dimension`, `check_code`, `status`, `score`, `coverage`, `numerator`, `denominator`, `scope`, `weight`, `evidence_source`, `observed_at`, `expires_at`, `reason`.
-- [ ] Chuẩn hóa enum: PASS/FAIL hoặc VALID/INVALID (chọn một), MISSING/UNKNOWN, STALE, ERROR, NOT_APPLICABLE; định nghĩa ý nghĩa và cách đi vào mẫu số.
-- [ ] Mỗi lần evaluation đóng băng dataset version, profile/run ID, model/policy version, evidence snapshot, purpose, engine và thời điểm.
-- [ ] Chốt rounding, đơn vị (0–1 hay 0–100), quy tắc trọng số và cách xử lý dimension không áp dụng.
-- **Nghiệm thu:** JSON schema hoặc ví dụ version-controlled; API/UI/model dùng cùng field; test từ JSON mẫu xác nhận parse/render đúng.
+**Nghiệm thu** UI, API và kết quả tính tay nhất quán. Chấm lại không ghi đè lịch sử.
 
-### A3. Viết rubric chín chiều đã duyệt
+### T5 — Phát hiện suy giảm · P1
 
-- [ ] Với mỗi check ghi câu hỏi nghiệp vụ, công thức, áp dụng cho bảng/dataset/platform, nguồn evidence, người chịu trách nhiệm, sample size, hạn evidence.
-- [ ] Chốt baseline trọng số theo domain (baseline chung 30/10/10/10/10/10/5/5/10 áp dụng cho `other` và ba profile giữ nguyên), nội bộ của Quality, ngưỡng sử dụng/cảnh báo và cách hiệu chỉnh.
-- [ ] Chốt N/A theo mục đích. Ví dụ snapshot lịch sử có thể N/A về lịch cập nhật định kỳ nhưng vẫn ghi lý do; không mặc định mọi static data là tốt.
-- [ ] Phân biệt score (mức đạt trên phần đo được), coverage (trọng số đo được) và suitability/blocking (được dùng cho purpose nào).
-- **Nghiệm thu:** rubric được nhóm/giảng viên duyệt; dùng số mẫu tính tay để đối chiếu với code; lưu rationale của trọng số và ngưỡng.
+- [ ] Lưu chuỗi metric theo dataset, bảng/cột, rule và policy version.
+- [ ] So sánh run tương thích; báo riêng thay đổi coverage, score và metric chung.
+- [ ] Dùng ngưỡng thử nghiệm giảm 5 điểm và coverage 10 điểm phần trăm; ghi đây là tham số cần hiệu chỉnh.
+- [ ] Thử thống kê phân phối theo kiểu dữ liệu và baseline từ lịch sử theo AVH khi đủ số lần chạy.
+- [ ] Kiểm thử thay đổi hợp lệ, đổi policy, thiếu baseline và lỗi gieo có seed.
 
-### A3.1. Chọn domain và áp dụng hồ sơ ngành (P0)
+**Nghiệm thu** Cảnh báo có metric, baseline, run ID và lý do. Có số liệu phát hiện và cảnh báo sai trên tập kiểm thử.
 
-- [x] Giữ mã `healthcare`, `finance`, `public_data`, `research`, `commerce`, `iot`; thêm `other`, không dùng giá trị rỗng/None làm profile.
-- [x] Bắt buộc chọn đúng một domain khi chấm; nếu `other`, bắt buộc mô tả tự do (giới hạn 1.000 ký tự); không tự suy domain từ dữ liệu.
-- [x] Báo cáo giữ domain, mô tả `other`, vector và model version; lịch sử không comparable khi domain/mô tả khác.
-- [x] Đổi baseline riêng cho `healthcare`, `finance`, `commerce`; giữ nguyên vectors của ba domain còn lại; mô tả chi tiết ở [domain profiles and weights](domain%20profiles%20and%20weights.md).
-- [~] API/model tests cover domain rỗng/sai, other rỗng/có mô tả, vectors, report/compare (16 tests pass); còn manual UI verification.
-- [ ] Xem xét lưu domain ở version intake thay vì chỉ evaluation form; hiện tại selection xảy ra trong bước Đánh giá.
-- [ ] Nhóm/giảng viên duyệt vector và sensitivity analysis; vector là proposed baseline, không phải luật/chuẩn ngành.
-- **Nghiệm thu:** domain selection bắt buộc ở UI và backend; mọi vector đúng 9 chiều/tổng 100%; report/history thể hiện lựa chọn; thay domain tạo result mới, không sửa report cũ.
+### T6 — Đánh giá nghiên cứu và quy mô · P1
 
-### A3.2. Baseline trọng số theo ngành (cần phê duyệt/hiệu chỉnh)
+- [ ] Thu thập nhãn sự cố độc lập có quyền sử dụng, ghi thời điểm biết nhãn và cửa sổ dự đoán.
+- [ ] Đánh giá liên hệ điểm trước sự cố với nhãn; báo cỡ mẫu, lệch lớp và giới hạn.
+- [ ] Tách kết quả lỗi gieo khỏi sự cố thực. Thử logistic regression và random forest khi đủ nhãn; chia tập theo thời gian.
+- [ ] So rule-based và learning-based trên cùng mục tiêu dự báo, cùng tập kiểm thử; báo precision, recall, F1, PR-AUC và hiệu chuẩn khi phù hợp.
+- [ ] Chạy nhiều quy mô, ghi số dòng, dung lượng, thời gian, bộ nhớ và cấu hình máy. Nếu thử Spark, đối chiếu kết quả với DuckDB trước so hiệu năng.
+- [ ] Thử độ nhạy trọng số và ngưỡng, ghi thay đổi thứ hạng và trạng thái sử dụng.
 
-Vector, lý do chi tiết theo nghiệp vụ và nguồn tham khảo chính thức được duy trì tại [domain profiles and weights](domain%20profiles%20and%20weights.md). BCBS/BIS định hướng quản trị risk data ngân hàng; HHS mô tả mục tiêu security của ePHI trong phạm vi HIPAA; GS1 đưa ra thực hành chất lượng dữ liệu sản phẩm/chuỗi cung ứng. Các nguồn này hỗ trợ chọn ưu tiên, **không quy định các con số phần trăm của project**.
+**Nghiệm thu** Có script và kết quả tái lập. Khi thiếu nhãn thật, ghi rõ khoảng trống và trao đổi với giảng viên về phạm vi thay thế. ML là thực nghiệm có điều kiện, yêu cầu so sánh của Subject 19 vẫn cần được xử lý.
 
-- [ ] Nhóm và giảng viên duyệt ba vector y tế/finance/commerce; ghi người duyệt, ngày, version và lý do. Giữ nhãn `proposed baseline` đến khi được duyệt.
-- [ ] Làm sensitivity analysis ±5 điểm phần trăm (bù các chiều khác để tổng vẫn 100%) và ghi dataset/ranking nào thay đổi.
-- [ ] Xem xét purpose-specific profiles: clinical operations so với nghiên cứu lịch sử; product catalog so với giao dịch/customer/payment data.
-- [ ] Chốt cách hiệu chỉnh tương lai bằng expert review, incident evidence và chi phí false pass/false alert; không fit vào tập test rồi báo cáo cùng tập đó.
-- **Nghiệm thu:** vector cộng 100%, rationale có nguồn, có biên bản duyệt và sensitivity table; UI/report hiển thị đúng vector/version.
+### T7 — Nghiệm thu và bàn giao · P1
 
-### A4. Kiểm định Quality và profiling
+- [ ] Xác minh luồng trên deployment GCP của nhóm và lưu định danh phiên bản, run và report.
+- [ ] Đồng bộ đặc tả, README, sơ đồ và bảng truy vết yêu cầu Subject 19 đến mã, test và kết quả.
+- [ ] Hoàn thiện báo cáo LaTeX tiếng Việt IEEE hai cột từ 20 trang theo yêu cầu môn học, kiểm tra bản build.
+- [ ] Hoàn thiện slide khoảng 30 phút, demo và phương án dự phòng.
+- [ ] Ghi ngày nghiệm thu, commit, dataset version, policy version và người kiểm tra.
 
-- [ ] Tạo bảng nhỏ golden có expected row/column/null/blank/duplicate/key/FK/validity counts biết trước.
-- [ ] Xác nhận uniqueness theo composite key, null key, blank key, duplicate full row và duplicate key được tách nghĩa.
-- [ ] Xác nhận completeness mẫu số là số ô áp dụng, không nhầm số dòng; trường required không được cấu hình phải là UNKNOWN chứ không pass.
-- [ ] Xác nhận validity bao gồm parse fail, out-of-domain, NaN/Infinity, ngày sai, dấu âm theo rule; báo tử số/mẫu số.
-- [ ] Xác nhận FK chỉ tính trên child key không null/blank, phân biệt missing parent table với 0% pass; mỗi quan hệ chỉ tính một lần trong dataset aggregate.
-- [ ] Kiểm thử bảng rỗng, chỉ header, thiếu cột, header trùng, cột nhiều kiểu, số 0 đầu, Unicode, CSV sai quote, JSONL sai dòng, Parquet/Excel/ZIP giới hạn.
-- [x] JSON/JSONL object lồng flatten thành cột đường dẫn; array giữ compact JSON text; kiểm thử số dòng/schema trên mẫu tổng hợp. Cần nghiệm thu chạy 100k JSONL trên DuckDB/worker tương tự GCP và đo resource.
-- [ ] Kiểm tra gợi ý key/relationship không được sử dụng cho điểm trước khi người dùng xác nhận.
-- **Nghiệm thu:** expected counts khớp độc lập với SQL/Python reference nhỏ; regression tests pass trên DuckDB (engine cloud) và SQLite nếu còn hỗ trợ; kết quả lưu phạm vi, count, rule version. Chỉ chạy test trên dữ liệu riêng tư đã được phép.
+**Nghiệm thu** Mọi kết luận trong báo cáo có bằng chứng tương ứng, giới hạn được trình bày rõ.
 
-### A5. Rà tính toán/tổng hợp model
+## 4. Phụ thuộc và phân công
 
-- [ ] Viết test tính tay cho một dimension có pass, fail, missing, stale, error, N/A.
-- [ ] Viết test aggregate nhiều bảng với table weights, shared evidence và relationship rules; chứng minh shared evidence không bị nhân bản ngoài ý muốn.
-- [ ] Xác minh coverage denominator là tổng trọng số áp dụng; numerator là trọng số evidence hợp lệ/đã đánh giá; chứng minh N/A loại khỏi cả hai.
-- [ ] Xác minh điểm tổng khi coverage thấp luôn gắn provisional/insufficient status; không hiển thị 100 như “hoàn toàn tin cậy”.
-- [ ] Kiểm thử invalid weights (âm, NaN, tổng sai), score ngoài [0,100], denominator 0, no checks, policy version thay đổi.
-- [ ] Kiểm thử block criteria theo purpose; khóa không hợp lệ cần biết là “fail” hay chỉ “unknown”.
-- **Nghiệm thu:** output model khớp bảng tính tay trong sai số rounding đã chốt; score decomposition giải thích được contribution/lost points; cấu hình/version được lưu.
+T0 → T1 và T2 → T3 → T4 → T5 → T6 → T7. Có thể chuẩn bị golden data và tài liệu song song với T0. T1 và T2 chỉ tích hợp khi cùng contract.
 
-### A6. Hoàn thiện từng tiêu chí quản trị
+| Vai trò | Phụ trách |
+|---|---|
+| Người 1 | Rubric, tổng hợp điểm, coverage và test công thức |
+| Người 2 | Profiling, quy tắc bảng, quan hệ và lineage |
+| Người 3 | Bằng chứng quản trị, provenance, freshness và sổ sự cố |
+| Người 4 | UI, tích hợp, đánh giá thực nghiệm và tài liệu bàn giao |
 
-- [ ] **Lineage:** ghi source/input IDs → transforms/jobs → output/profile IDs, run ID, code/model version; nhập upstream evidence có reference và verification state.
-- [ ] **Provenance:** tách URL được khai báo, metadata lấy được, snapshot nhận dạng, checksum khớp, publisher identity xác thực. Không suy ra trust publisher chỉ từ URL hoặc hash.
-- [ ] **Freshness:** cấu hình business timestamp + schedule/SLA + timezone; tính độ trễ theo observed time; kiểm tra null/future/out-of-order; snapshot static N/A có lý do. Hiện code chỉ cho điểm người dùng theo nhãn metadata, chưa tính SLA từ timestamp/các số đếm.
-- [ ] **Security:** chốt checklist controls theo phạm vi (GCS bucket, encryption, public access, retention…); trạng thái unobservable/permission denied là unknown, evidence có tuổi/hạn.
-- [ ] **Access compliance:** cấu hình role-resource-action; kiểm tra quyền trực tiếp và inherited nếu API cho phép; test member allowed và unauthorized denied. Hiện kiểm tra public binding hẹp không tương đương kiểm toán quyền toàn diện.
-- [ ] **Ownership:** owner/steward, liên hệ, ngày xác nhận, nguồn xác thực/registry; empty/invalid/inactive owner không được coi là pass.
-- [ ] **Documentation:** checklist purpose/schema/columns/units/keys/limits; đối chiếu với version hiện tại, tính tỷ lệ hoàn thành. Tham chiếu tài liệu tồn tại chưa chứng minh tài liệu đúng.
-- [ ] **Incident history:** chuẩn hóa incident ID, dataset scope, occurred_at, known_at, severity, open/resolved, resolution; xác nhận registry coverage và cửa sổ thời gian.
-- **Nghiệm thu cho từng tiêu chí:** có case PASS, FAIL, UNKNOWN, STALE (nếu áp dụng), N/A; report nêu nguồn và thời gian evidence; test score/coverage expected.
+Mỗi kết quả cần một người kiểm tra chéo. Các mục vận hành và đầu ra môn học còn lại được giữ ở phần dưới.
 
-### A7. Xây và xác minh incident scoring (P0)
 
-- [ ] Chốt công thức với README/spec. Hiện `model.py` chỉ dùng rating thủ công cho nhãn incident; các trường count/severity/open được validate nhưng chưa tham gia điểm. Không có incident register/window 90 ngày được tính tự động.
-- [ ] Tính penalty chỉ từ incident records đủ thông tin, theo cửa sổ đã chốt; áp dụng severity/resolution/open multiplier theo rubric; idempotency/chống trùng ID.
-- [ ] Xác nhận `register_complete` đúng nghĩa: nguồn bao phủ đầy đủ kỳ/scope, không chỉ do người nộp tích checkbox.
-- [ ] Test incident tại ranh giới cửa sổ, trước/sau snapshot time, known_at tương lai, resolved/open, duplicate ID, missing register, severity boundary.
-- **Nghiệm thu:** bảng expected penalty và report thực tế khớp; có ví dụ incident ngoài cửa sổ không ảnh hưởng score; tài liệu và code dùng cùng cửa sổ/công thức.
-
-## 5. Workstream B — Phát hiện suy giảm và đánh giá bằng sự cố (P0/P1)
-
-**Mục tiêu:** đáp ứng hai yêu cầu nghiên cứu còn thiếu: detect degradation và evaluate correlation với known incidents; tạo so sánh rule-based/learning-based nếu có nhãn phù hợp.
-
-### B1. Chuẩn hóa so sánh lần chấm và cảnh báo
-
-- [ ] Xác định điều kiện hai run comparable: cùng dataset lineage/version hoặc chính sách so sánh, purpose, rule/model version, table scope, weights và bằng chứng tương thích.
-- [ ] Báo riêng score delta và coverage delta; không báo score degradation nếu delta coverage giải thích thay đổi do thêm evidence.
-- [ ] Kiểm tra ngưỡng hiện nêu trong Workspace README (5 điểm score; 10 điểm phần trăm coverage) bằng cấu hình version hóa; ngưỡng cũ Portal (10/15) không được lẫn vào Workspace.
-- [ ] Chọn baseline: run trước hay run gốc được chỉ định; xử lý khi đổi rule/model/weights hoặc không có baseline.
-- [ ] Cảnh báo phải kèm dimension/check contribution, run IDs và thời gian; không alert khi không comparable.
-- **Nghiệm thu:** ma trận test gồm giảm score dưới/trên ngưỡng, coverage giảm, score giảm do coverage thay đổi, config changed, no baseline; UI và API cùng kết luận.
-
-### B2. Xây incident dataset/evaluation set
-
-- [ ] Kiểm kê nguồn incident thật mà nhóm được phép sử dụng; nếu không có, liên hệ giảng viên/chủ dữ liệu để xin label/sample.
-- [ ] Định nghĩa nhãn: incident type, dataset, time occurred/known, severity, scope, resolution, antecedent window; ghi missingness và label provenance.
-- [ ] Liên kết các điểm/rule outputs theo thời điểm **trước** incident; tránh dùng hậu quả/biết sau vào feature của lần chấm.
-- [ ] Tách synthetic fault injection (missing, duplicate, FK orphan, invalid domains, access failure) khỏi incident thật, gắn nguồn `synthetic`.
-- [ ] Kiểm tra lệch lớp, duplicate events, thay đổi định nghĩa severity và dataset leakage.
-- **Nghiệm thu:** data dictionary, sampling protocol, record count, lineage, label audit sample; không có PII trái phép; synthetic và real counts báo riêng.
-
-### B3. Đánh giá liên hệ score với known incidents
-
-- [ ] Chốt câu hỏi trước phân tích: score thấp có liên quan tới incident trong horizon xác định không? Dimension nào hữu ích? Có dự báo trước sự cố không?
-- [ ] Chọn unit phân tích (dataset-run/time window); định nghĩa positive/negative và exposure window trước khi xem kết quả.
-- [ ] Dùng thống kê phù hợp cỡ mẫu/loại nhãn: phân phối/CI, rank/association hoặc precision-recall/AUC nếu bài toán phân loại và mẫu đủ; không chọn metric sau khi nhìn số để tạo kết luận tốt.
-- [ ] Báo uncertainty, sample size, class imbalance, missing incident register, confounders và giới hạn generalization.
-- [ ] Nếu chỉ có injection, đặt tên là fault-injection evaluation; không ghi “correlation with known real incidents”.
-- **Nghiệm thu:** script/notebook tái tạo bảng/hình; kết quả ghi seed và dataset version; kết luận có mức độ bằng chứng, không khẳng định causal khi chỉ là tương quan.
-
-### B4. So sánh Rule-based với Learning-based (P2 — làm nếu đủ thời gian/dữ liệu)
-
-Rules-based là baseline và ưu tiên bắt buộc của nhóm trong giai đoạn đầu. Subject 19 vẫn ghi yêu cầu so sánh learning-based; vì vậy đây là stretch task theo thứ tự triển khai, nhưng không được báo cáo là hoàn tất nếu chưa làm. Nếu thiếu thời gian/incident labels, ghi rõ là gap và xin giảng viên chấp thuận phạm vi bàn giao.
-
-- [ ] Chọn baseline rule-based hiện có, version và policy cố định.
-- [ ] Xác định nhãn đủ điều kiện và feature chỉ từ thông tin có trước thời điểm dự đoán; nếu sample không đủ, không huấn luyện mô hình production giả tạo.
-- [ ] Tạo baseline ML đơn giản, pipeline preprocessing, split theo thời gian/dataset group; ngăn leakage giữa versions của cùng dataset.
-- [ ] Đánh giá cùng test set/label horizon và class balance; so precision/recall, PR-AUC, calibration, false alert rate, explainability, latency.
-- [ ] Ghi model card: intended use, dataset, exclusions, threshold, limitations, reproducibility.
-- [ ] Giữ ML ở experimental mode; rule-based tiếp tục là production score đến khi có kiểm định/approval.
-- **Nghiệm thu:** báo cáo so sánh công bằng trên cùng data/split; nếu không đủ incident labels, deliverable là feasibility analysis và kế hoạch thu thập dữ liệu, nêu rõ chưa thể kết luận ML tốt hơn.
-
-## 6. Workstream C — Độ bền hệ thống, GCP, bảo mật và vận hành (P0/P1)
+## 5. Workstream C — Độ bền hệ thống, GCP, bảo mật và vận hành (P0/P1)
 
 **Mục tiêu:** chứng minh prototype chạy ổn định trên deployment GCP hiện tại, an toàn với dataset được phép và có thể phục hồi/quan sát.
 
@@ -234,7 +160,7 @@ Rules-based là baseline và ưu tiên bắt buộc của nhóm trong giai đo�
 - [ ] Ghi data handling statement trong README/báo cáo.
 - **Nghiệm thu:** checklist được chủ dữ liệu/nhóm chấp thuận; phép thử unauthorized deny; không còn PII không được phép trong test artifact.
 
-## 7. Workstream D — Sản phẩm dùng được và deliverables môn học (P1)
+## 6. Workstream D — Sản phẩm dùng được và deliverables môn học (P1)
 
 ### D1. Hoàn thiện trải nghiệm kết quả và giải thích
 
@@ -280,75 +206,29 @@ Rules-based là baseline và ưu tiên bắt buộc của nhóm trong giai đo�
 - [ ] Tập thuyết trình, phân vai nói và dự phòng Q&A về công thức, Big Data engine, GCP, incident/ML limitations.
 - **Nghiệm thu:** `.pptx` hoàn chỉnh; rehearsal xấp xỉ 30 phút; dữ liệu demo đã duyệt; cả live path và fallback hoạt động.
 
-## 8. Kế hoạch thực hiện theo mốc và phụ thuộc
 
-### Mốc 0 — Xác minh và khóa scope
 
-**Trước khi sửa:** hoàn tất A1 và C1; chọn sản phẩm chính, dataset được phép, deployment thật, deadline, rubric owner. Kết quả là sơ đồ hiện trạng và danh sách gaps đã được nhóm duyệt.
+## 7. Ma trận nghiệm thu mô hình
 
-### Mốc 1 — Định nghĩa contract/rubric
+| Kết quả | Bằng chứng cần lưu |
+|---|---|
+| Metric đúng | Golden data, tử số/mẫu số và kết quả đối chiếu độc lập |
+| Tổng hợp đúng | Bảng tính tay, JSON check results, score, coverage, đóng góp |
+| Phù hợp mục đích | Trường hợp điểm cao nhưng quy tắc bắt buộc lỗi và trường hợp thiếu bằng chứng |
+| Truy vết | Dataset version, run, policy và liên kết bằng chứng |
+| Phát hiện suy giảm | Run tương thích và không tương thích, lý do cảnh báo, metric trước/sau |
+| So sánh ML | Định nghĩa nhãn, thời gian chia tập, kết quả cùng tập kiểm thử và giới hạn |
+| Quy mô | Dữ liệu, cấu hình máy, thời gian, bộ nhớ và kết quả kiểm tra tương đương |
+| Bàn giao | Báo cáo, slide, README và phiên bản chạy được |
 
-Làm song song A2/A3 với schema kết quả. Không bắt đầu thay đổi lớn UI/scoring cho tới khi thống nhất dimension codes, statuses, weights, coverage, evidence model và versioning. Bàn giao JSON examples.
+## 8. Điều kiện hoàn thành
 
-### Mốc 2 — Độ đúng và bằng chứng
+- [ ] T0–T4 được nghiệm thu bằng test và report có thể tính lại.
+- [ ] T5 có thử nghiệm cảnh báo với baseline tương thích và ghi rõ thay đổi coverage.
+- [ ] T6 có kết quả thực nghiệm tái lập và nêu giới hạn nhãn thực.
+- [ ] Công việc vận hành và đầu ra môn học ở phần 5–6 đã có bằng chứng.
+- [ ] T7 hoàn tất, báo cáo khớp phiên bản sản phẩm được nghiệm thu.
 
-Ưu tiên A4/A5/A6/A7 bằng golden data, independent expected values và rule-specific tests. Chỉ sau khi công thức ổn mới thay UI hoặc tạo phân tích thực nghiệm dựa trên điểm.
+Chỉ cập nhật trạng thái hoàn thành khi có kết quả chạy, phiên bản và người kiểm tra. Các trạng thái đã ghi trong phần vận hành được kế thừa từ danh sách trước và cần đối chiếu với lần nghiệm thu cuối.
 
-### Mốc 3 — Cloud reliability và integration
 
-Chạy C2/C3/C4 trên môi trường/staging đã được nhóm cấp quyền; đưa các chức năng lên deployment qua quy trình image version/rollback. Nghiệm thu end-to-end trên GCP, không chỉ local.
-
-### Mốc 4 — Đánh giá đề bài
-
-Hoàn tất B1-B3 trước: phát hiện suy giảm và đánh giá với incident labels đã biết (nếu có dữ liệu được phép). B4 là stretch task sau rules-based. Nếu chưa có incident labels thật hoặc chưa đủ thời gian, ghi rõ chưa hoàn tất yêu cầu so sánh ML/correlation, bàn với giảng viên về nguồn dữ liệu/phạm vi thay thế; không đổi tên fault injection thành sự cố thực.
-
-### Mốc 5 — Đóng deliverables
-
-Hoàn thiện D1-D5, traceability matrix và rehearsal. Chỉ đánh dấu done khi artifacts đã build và kết quả khớp implementation cuối.
-
-## 9. Phân công 4 người theo workstream (không chia theo layer)
-
-Thành viên vẫn có thể sửa nhiều tầng code để hoàn tất workstream; mỗi task có một người chịu trách nhiệm chính (DRI) và ít nhất một reviewer.
-
-| Người | DRI | Task chính | Reviewer chéo |
-|---|---|---|---|
-| **Người 1 — Trust model/accuracy** | A2–A7, đặc biệt rubric, coverage, incident formula, model version | Chốt định nghĩa/công thức; phối hợp code+test; cung cấp ví dụ tính tay | Người 2 review counts/FK; Người 3 review evidence semantics |
-| **Người 2 — Dataset/profiling/lineage** | A4 + phần lineage/provenance/freshness của A6; bộ dữ liệu và golden cases | Xác nhận dữ liệu/quan hệ, expected counts, source matching và benchmark | Người 1 review score impact; Người 4 review claims/report |
-| **Người 3 — Evidence/governance/security/incident data** | Phần security/access/ownership/docs/incidents của A6; B2 và C4 | Chốt evidence sources, access/privacy checklist, incident register và label quality | Người 1 review cách quy đổi score; Người 4 review trình bày/traceability |
-| **Người 4 — Evaluation/GCP integration/deliverables** | B1/B3/B4, C1–C3 integration, D1–D5 và traceability | Xác minh deployment thật, điều phối demo, reproducible experiments, đặc tả/README/report/slides | Người 1 review model claims; Người 2/3 ký xác nhận số liệu thuộc workstream |
-
-**Chia task nhỏ để làm song song:**
-
-- Người 1 chuẩn bị rubric + JSON contract; Người 2 độc lập lập expected metrics cho golden CSV; Người 3 lập evidence/incident data dictionary; Người 4 kiểm kê deployment và tạo traceability table.
-- Khi ba artifact đầu và deployment inventory được duyệt, Người 1 triển khai rubric; Người 2 hoàn thiện profiling; Người 3 hoàn thiện evidence workflow; Người 4 có thể làm khung report/UI theo contract mẫu.
-- Tích hợp bằng PR nhỏ. Một PR chỉ có một mục tiêu; người sở hữu contract review mọi thay đổi schema. Không cùng sửa các test/model file nếu không thống nhất trước.
-
-## 10. Ma trận chứng minh hoàn thiện
-
-| Claim cần chứng minh | Artifact/evidence tối thiểu | Tiêu chuẩn đạt |
-|---|---|---|
-| Score formula đúng code | Rubric, tính tay, unit tests, report JSON có weight/contribution | Công thức triển khai khớp đặc tả và kết quả độc lập trong rounding tolerance |
-| Profiling đúng | Golden CSV/JSON/Parquet nhỏ + expected row counts và anomaly counts | DuckDB output khớp reference; mọi edge case cốt lõi có test |
-| Chín chiều đủ trạng thái | Test PASS/FAIL/UNKNOWN/STALE/N/A và UI screenshots/report | Không tiêu chí nào bị âm thầm pass khi chưa có evidence |
-| Suy giảm được phát hiện | Comparable/non-comparable run scenarios + alert logs | Alert đúng threshold; không cảnh báo sai khi policy/coverage thay đổi ngoài điều kiện |
-| Chạy trên GCP | Revision/image digest, Job execution, Firestore/GCS object refs, Cloud logs | Upload-profile-score-export chạy từ đầu đến cuối trên revision nghiệm thu |
-| Access/security đúng phạm vi | IAP allow/deny, bucket/IAM state, checklist kiểm soát đã đọc | Chỉ claim đúng những quyền/controls đã kiểm tra; unknown được giữ unknown |
-| Tương quan incident | Incident label protocol + paired score timeline + statistical report | Có nhãn thật được phép, chống leakage, cỡ mẫu/uncertainty được báo cáo; nếu thiếu thì kết luận giới hạn |
-| Rule vs ML | Same temporal test set, metrics, baseline and model card | So sánh công bằng; ML không được tuyên bố vượt trội chỉ từ train score hoặc synthetic-only |
-| README/deploy | Fresh-start walkthrough, command/output, rollback/runbook | Người khác thao tác thành công theo tài liệu |
-| LaTeX/PPTX | Source/PDF build log, page/template check, rehearsal timing | Báo cáo tiếng Việt >=20 trang IEEE hai cột; slide khoảng 30 phút; numbers consistent |
-
-## 11. Definition of Done toàn dự án
-
-Chỉ kết luận dự án đáp ứng đầy đủ yêu cầu sau khi tất cả điều kiện sau được thỏa mãn:
-
-- [ ] Ma trận Subject 19 không còn dòng chưa có artifact hoặc có lý do/ngoại lệ được giảng viên chấp thuận.
-- [ ] Chín chiều được đặc tả, tính toán, giải thích và có trạng thái thiếu/N/A/vi phạm đúng nghĩa.
-- [ ] Formula/profile correctness được chứng minh bằng expected data độc lập và test trên engine dùng ở GCP.
-- [ ] Score degradation được kiểm tra end-to-end trên GCP với comparable và non-comparable runs.
-- [ ] So sánh learning-based và đánh giá với known incidents có dữ liệu nhãn hợp lệ; nếu không có nhãn thực, giới hạn được công bố và giảng viên chấp thuận phạm vi thay thế.
-- [ ] Không có dữ liệu cá nhân chưa được phép trong demo, logs, report artifacts hoặc bucket dùng chung.
-- [ ] README build/deploy/configuration/operation/usage khớp deployment thực và có rollback/troubleshooting.
-- [ ] Đặc tả, LaTeX 20+ trang, PDF và PPTX được lưu, build/review và cùng mô tả đúng một phiên bản sản phẩm.
-- [ ] Lần nghiệm thu cuối ghi ngày, commit/image digest, engine, dataset version, run IDs, test logs và người review.
-- [ ] Domain classification và versioned weights được nghiệm thu: cả ba profile mới và bốn lựa chọn giữ baseline (gồm `other`) được kiểm chứng; domain thiếu/sai bị chặn; report/history lưu đúng domain, mô tả other và vector.
