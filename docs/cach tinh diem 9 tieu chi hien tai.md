@@ -610,6 +610,26 @@ Phần 10.1–10.3 mô tả cách tính trước thay đổi. Trên branch này,
 
 **Nguồn tham khảo** [Agarwal](https://doi.org/10.29284/6tsm3010) · [Batini](https://doi.org/10.1145/1541880.1541883) · [AVH](https://arxiv.org/abs/2306.02421)
 
+### 12.4. Incident register theo cửa sổ và mức độ trên branch 8.7
+
+Các mục 12.1–12.3 giữ mô tả rating thủ công trước thay đổi. Branch 8.7 thêm cách tính từ danh sách sự cố có ID và xác nhận độ bao phủ sổ. Rating bảng liên quan vẫn dùng làm fallback khi chưa chọn cách chấm từ register.
+
+- **Input** `incident_log.state/ref` xác nhận độ bao phủ (`unknown`, `pass`, `fail`); `incident_window_days` mặc định 90; `incident_as_of` là ngày chốt; `incident_records[]` gồm `id`, `severity` (`minor/medium/severe`), `status` (`open/closed`), `occurred_at`, `known_at`, `scope`. Khi người dùng xác nhận pass/fail, cần tham chiếu. ID không rỗng và duy nhất không phân biệt hoa thường. Ngày dùng định dạng `YYYY-MM-DD`, không được ở tương lai; ngày biết không được trước ngày xảy ra.
+- **Pipeline** UI thu thập tình trạng bao phủ và các bản ghi. Backend xác thực schema, ngày và ID trùng. Nếu `incident_log.state=pass`, scorer lọc bản ghi có ngày xảy ra trong cửa sổ tính cả hai đầu và `known_at ≤ incident_as_of`, tính phạt theo severity/trạng thái rồi tạo một check. `fail` nghĩa là sổ chưa bao phủ đủ nên điểm là null; `unknown` dùng rating cũ nếu có, nếu không thì null. Cửa sổ được đưa vào policy so sánh run.
+- **Công thức** Nhẹ = 5, vừa = 15, nghiêm trọng = 30 điểm phạt; sự cố đang mở nhân 1,5. `I = max(0, 100 − Σ penalty_i)`. Sự cố đã đóng dùng hệ số 1. Chỉ bản ghi trong cửa sổ và đã được biết tại ngày chốt được tính. ID trùng bị từ chối thay vì đếm lặp.
+- **Output** Một check cấp dataset có điểm 0–100 hoặc null, số sự cố tính vào, cửa sổ, tổng phạt, tối đa 100 ID đầu trong detail và tham chiếu xác nhận. Toàn bộ register vẫn nằm trong evidence đã lưu. Nếu sổ pass và không có sự cố thuộc cửa sổ → 100; thiếu xác nhận độ bao phủ → chưa có điểm và có thể làm dataset provisional.
+- **Ví dụ** Cửa sổ pass có một sự cố nhẹ đã đóng (5), một sự cố vừa đang mở (22,5) và một sự cố nghiêm trọng đã đóng (30): `I=max(0,100−57,5)=42,5`. Sự cố ngoài cửa sổ hoặc chỉ được biết sau ngày chốt không bị tính vào snapshot đó.
+
+**Đối chiếu mã** [model.py](../trust_workspace/model.py) · [app.js](../trust_workspace/static/app.js) · [workflow.py](../trust_workspace/workflow.py)
+
+**Mức hoàn thiện và độ chính xác** Đã có register có cấu trúc, validation ID/ngày, xác nhận độ bao phủ, cửa sổ cố định, công thức phân biệt mức độ/trạng thái và detail phục vụ truy vết. Điểm phụ thuộc độ đúng của phân loại mức độ, trạng thái, thời điểm biết và tuyên bố bao phủ do người dùng nhập. Chưa có ingestion từ hệ thống incident management, kiểm chứng độc lập tính đầy đủ hay chính sách riêng theo domain. Các trường đếm cũ `minor/medium/severe/open_*` vẫn được validate nhưng không tham gia công thức mới.
+
+**Hướng phát triển** Kết nối incident register thật và lưu người ghi nhận, người xác minh, timestamp bất biến cùng bảng/dataset bị ảnh hưởng; dùng taxonomy severity thống nhất; cấu hình mức phạt/cửa sổ theo domain; đo độ nhạy trên dữ liệu sự cố thực và báo riêng sự cố nghiêm trọng còn mở. Cần giữ nhãn sự cố thật tách biệt với lỗi gieo để tránh tuyên bố hiệu quả dựa trên dữ liệu tổng hợp.
+
+**Kiểm thử đề xuất** (1) cửa sổ không có incident và sổ pass → 100; (2) minor/medium/severe đóng trừ 5/15/30; (3) open nhân 1,5 và tổng phạt chặn dưới tại 0; (4) sự cố ngoài cửa sổ hoặc known_at sau ngày chốt bị loại; (5) ID trùng kể cả khác hoa thường bị từ chối; (6) fail/unknown không biến sổ thiếu thành điểm 100; (7) thiếu ref, ngày sai/tương lai, ngày biết trước ngày xảy ra và mức độ sai bị từ chối; (8) thay đổi cửa sổ làm hai run không comparable; (9) check cũ và rating fallback vẫn hoạt động khi chưa xác nhận register.
+
+**Nguồn tham khảo** [Auto-Validate by-History](https://arxiv.org/abs/2306.02421) · [A survey on concept drift adaptation](https://doi.org/10.1145/2523813)
+
 ## 13. Ví dụ tính trọn một dataset
 
 Ví dụ giả định dùng domain `other`, tất cả check áp dụng đều có điểm và mỗi chiều tự động có đủ loại nhãn nêu dưới đây.
