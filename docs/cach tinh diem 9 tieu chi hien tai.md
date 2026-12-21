@@ -521,6 +521,27 @@ Các trường `freshness`, `fresh_due` và `fresh_ontime` được xác thực 
 
 Hai nhãn bằng trọng số. 100 và 80 → 90 điểm. Nếu cả hai thiếu thì điểm chiều null và coverage 0%.
 
+### 10.4. Ownership có xác nhận và thời hạn trên branch 8.5
+
+Phần 10.1–10.3 mô tả cách tính trước thay đổi. Trên branch này, publisher và owner/contact vẫn là rating do người dùng nhập; check thứ ba ghi nhận xác nhận chủ sở hữu có tham chiếu và còn hiệu lực.
+
+- **Input** `owner`, `contact`, `label_ratings.ownership.publisher`, `label_ratings.ownership.owner_contact`, `owner_review.state/ref` và `owner_reviewed_at`. Trạng thái xác nhận gồm `unknown`, `pass`, `fail`. Khi chọn `pass` hoặc `fail`, cần có tham chiếu và ngày rà soát hợp lệ theo `YYYY-MM-DD`; ngày tương lai bị từ chối.
+- **Pipeline** UI thu thập thông tin chủ sở hữu/liên hệ và kết luận rà soát. Backend `validate` kiểm tra định dạng, trạng thái, tham chiếu và ngày. `manual_evaluation` tạo ba check Ownership, rồi `summarize` tổng hợp check theo trọng số. Metadata chỉ cung cấp ngữ cảnh: chuỗi owner/contact hiện chưa được xác thực tự động với danh tính bên ngoài.
+- **Trọng số check** Đơn vị phát hành 50%, chủ sở hữu và kênh liên hệ 30%, xác nhận chủ sở hữu còn hiệu lực 20% trong chiều Ownership. Trọng số chiều Ownership vẫn là 5% theo domain baseline.
+- **Công thức xác nhận** `pass` và tuổi ngày rà soát không quá 365 ngày → 100; `fail` → 0; `pass` quá 365 ngày → 0; `unknown` → null. Điểm chiều là trung bình có trọng số trên các check có điểm; check null không được đưa vào mẫu số, do đó coverage thể hiện phần đã có dữ liệu. Ngưỡng 365 ngày là lựa chọn vận hành ban đầu của dự án, chưa được hiệu chỉnh thực nghiệm theo ngành.
+- **Output** Ba check có nhãn, điểm, trọng số, detail về tham chiếu và tuổi bằng ngày; điểm Ownership 0–100, coverage và trạng thái tổng hợp theo cơ chế chung. Tham chiếu được lưu trong evidence của lần đánh giá.
+- **Ví dụ** Publisher 100, owner/contact 80, xác nhận pass 30 ngày tuổi → `(100×0.50 + 80×0.30 + 100×0.20) = 94`. Nếu xác nhận unknown, hai check còn lại tạo điểm `92.5` trên phần coverage `80%` của chiều Ownership.
+
+**Đối chiếu mã** [model.py](../trust_workspace/model.py) · [app.js](../trust_workspace/static/app.js) · [workflow.py](../trust_workspace/workflow.py)
+
+**Mức hoàn thiện và độ chính xác** Đã hoàn thiện luồng thu thập, validation và scoring có trọng số cho phiên bản hiện tại. Điểm phản ánh rating của người dùng và trạng thái rà soát đã khai báo; hệ thống chưa xác minh tổ chức, địa chỉ liên hệ hay tính xác thực của tài liệu tham chiếu. Ngày rà soát được dùng như proxy cho tính cập nhật, không chứng minh quyền sở hữu đang còn đúng.
+
+**Hướng phát triển** Chuẩn hóa loại bằng chứng và định danh tổ chức; phân biệt owner pháp lý, steward vận hành và contact; cho phép chính sách thời hạn khác nhau theo domain; lưu người rà soát và lịch sử thay đổi có audit trail. Khi tích hợp catalog/identity provider, chuyển check publisher và owner/contact sang xác minh có nguồn thay vì rating tự khai.
+
+**Kiểm thử đề xuất** (1) unknown không cần ngày/ref và tạo check null; (2) pass/fail thiếu ngày hoặc ref bị validate từ chối; (3) ngày tương lai và ngày sai định dạng bị từ chối; (4) pass trong ngưỡng cho 100, fail cho 0, pass quá 365 ngày cho 0; (5) xác nhận đổi trạng thái không làm đổi hai rating publisher/owner-contact; (6) tổng hợp kiểm tra đúng trọng số 50/30/20 và coverage khi một check null; (7) xác nhận tham chiếu/ngày được lưu trong evidence.
+
+**Nguồn tham khảo** [The Five Facets of Data Quality Assessment](https://arxiv.org/abs/2403.00526) · [A Survey on Data Quality Dimensions and Tools for Machine Learning](https://arxiv.org/abs/2406.19614)
+
 ## 11. Documentation
 
 **Trọng số chung 5%.** Đây là chiều tự động, gồm hai loại check.
