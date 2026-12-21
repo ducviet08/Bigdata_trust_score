@@ -292,7 +292,9 @@ def compare(prior,current):
         automatic_rules=tuple((key,rule["label"],rule["scope"])
                               for key,dimension in data.get("automatic",{}).get("dimensions",{}).items()
                               for rule in dimension["rules"] if not rule["na"])
-        return (data["model"],form["purpose"],form["freshness"],tables,form.get("domain",""),
+        return (data["model"],form["purpose"],form["freshness"],form.get("fresh_date_columns"),form.get("fresh_window_days"),
+                form.get("fresh_valid_days"),form.get("fresh_decay"),tables,form.get("domain",""),
+                form.get("incident_window_days",90),
                 form.get("domain_description",""),
                 form.get("manual_weights"),sorted(automatic_rules))
     comparable=policy(prior)==policy(current)

@@ -683,9 +683,225 @@ function formView(panel) {
   }
   f.append(policies);
 
-  const ev = card("Điểm người dùng theo metadata"), context = ratingContext(profile);
+  const freshnessCard = card("Cách đánh giá Freshness");
+  const freshnessMode = pick([
+    ["unknown", "Chưa chọn cách đo · dùng rating hiện tại"],
+    ["static", "Snapshot tĩnh · chấm mức phù hợp khoảng ngày"],
+    ["periodic", "Dữ liệu định kỳ · tính tỷ lệ đến đúng hạn"],
+    ["age", "Dữ liệu có ngày · tính điểm theo tuổi dữ liệu"]
+  ], old.freshness || "unknown");
+  fields.freshness = freshnessMode;
+  const due = inp(String(old.fresh_due ?? 0), "number");
+  due.min = "0"; due.step = "1"; fields.fresh_due = due;
+  const ontime = inp(String(old.fresh_ontime ?? 0), "number");
+  ontime.min = "0"; ontime.step = "1"; fields.fresh_ontime = ontime;
+  const windowDays = inp(String(old.fresh_window_days ?? 90), "number");
+  windowDays.min = "1"; windowDays.step = "1"; fields.fresh_window_days = windowDays;
+  const usefulDays = inp(String(old.fresh_valid_days ?? 365), "number");
+  usefulDays.min = "0.000001"; usefulDays.step = "any"; fields.fresh_valid_days = usefulDays;
+  const decay = inp(String(old.fresh_decay ?? 1), "number");
+  decay.min = "0.000001"; decay.step = "any"; fields.fresh_decay = decay;
+  const freshnessDates = node("select");
+  freshnessDates.multiple = true;
+  freshnessDates.size = 4;
+  const selectedFreshnessDates = new Set((old.fresh_date_columns || []).map(item => JSON.stringify(item)));
+  for (const table of profile.tables) for (const column of table.columns) {
+    if (column.suggested_type !== "date/time" || column.observed_max == null) continue;
+    const ref = { table: table.name, column: column.name };
+    const option = node("option", table.name + " / " + column.name);
+    option.value = JSON.stringify(ref);
+    option.selected = selectedFreshnessDates.has(option.value);
+    freshnessDates.append(option);
+  }
+  fields.fresh_date_columns = freshnessDates;
+  freshnessCard.append(
+    node("p", "Chọn một cách đo cho phiên bản này. Dữ liệu định kỳ dùng số kỳ dự kiến/đúng hạn. Dữ liệu theo tuổi dùng observed_max từ profile, thời hạn hữu ích và hệ số suy giảm. Snapshot tĩnh giữ rating về phạm vi ngày."),
+    label("Cách đo", freshnessMode),
+    label("Cửa sổ đo kỳ cập nhật (ngày)", windowDays),
+    label("Số kỳ dự kiến trong cửa sổ", due),
+    label("Số kỳ đến đúng hạn", ontime),
+    label("Cột ngày/giờ đại diện cho thời điểm dữ liệu (chọn nhiều cột)", freshnessDates),
+    label("Thời hạn hữu ích V (ngày)", usefulDays),
+    label("Hệ số suy giảm s", decay)
+  );
+  const updateFreshnessMode = () => {
+    const mode = freshnessMode.value;
+    due.disabled = mode !== "periodic";
+    ontime.disabled = mode !== "periodic";
+    windowDays.disabled = mode !== "periodic";
+    usefulDays.disabled = mode !== "age";
+    decay.disabled = mode !== "age";
+    freshnessDates.disabled = mode !== "age";
+    for (const [name, rating] of Object.entries(labelRatings.freshness || {})) {
+      rating.entry.disabled = mode === "periodic" || mode === "age" || (mode === "static" && name === "last_updated");
+    }
+  };
+  freshnessMode.addEventListener("change", () => {
+    updateFreshnessMode();
+    applyDomain();
+  });
+  f.append(freshnessCard);
+
+  const licenseReview = old.license_review || { state: "unknown", ref: "" };
+  const licenseReviewState = pick([
+    ["unknown", "Chưa có kết luận · dùng rating hiện tại nếu đã nhập"],
+    ["pass", "Người rà soát xác nhận phù hợp với mục đích"],
+    ["fail", "Người rà soát xác nhận chưa phù hợp"],
+    ["not_applicable", "Có căn cứ xác nhận không áp dụng"]
+  ], licenseReview.state || "unknown");
+  const licenseReviewRef = inp(licenseReview.ref || "");
+  licenseReviewRef.maxLength = 1000;
+  licenseReviewRef.placeholder = "URL điều khoản, bản ghi rà soát hoặc tham chiếu tương đương";
+  const licenseReviewCard = card("Bằng chứng rà soát giấy phép");
+  licenseReviewCard.append(
+    node("p", "Tên giấy phép từ metadata chỉ là ngữ cảnh. Người đánh giá ghi kết luận theo mục đích sử dụng và tham chiếu bằng chứng. Hệ thống không tự diễn giải điều khoản giấy phép."),
+    label("Kết luận rà soát", licenseReviewState),
+    label("Tham chiếu bằng chứng hoặc lý do không áp dụng", licenseReviewRef)
+  );
+  const updateLicenseReview = () => {
+    const reviewed = licenseReviewState.value !== "unknown";
+    licenseReviewRef.disabled = !reviewed;
+    licenseReviewRef.required = reviewed;
+  };
+  licenseReviewState.addEventListener("change", () => {
+    updateLicenseReview();
+    applyDomain();
+  });
+  updateLicenseReview();
+  f.append(licenseReviewCard);
+
+  const ownerReview = old.owner_review || { state: "unknown", ref: "" };
+  const ownerReviewState = pick([
+    ["unknown", "Chưa xác nhận"],
+    ["pass", "Chủ sở hữu được xác nhận"],
+    ["fail", "Chủ sở hữu không được xác nhận"]
+  ], ownerReview.state || "unknown");
+  const ownerReviewRef = inp(ownerReview.ref || "");
+  ownerReviewRef.maxLength = 1000;
+  ownerReviewRef.placeholder = "Tham chiếu hồ sơ, danh mục nội bộ hoặc nguồn xác nhận";
+  const ownerReviewedAt = inp(old.owner_reviewed_at || "", "date");
+  const ownerReviewCard = card("Xác nhận chủ sở hữu và thời hạn");
+  ownerReviewCard.append(
+    node("p", "Ghi kết luận có bằng chứng. Xác nhận đạt chỉ còn hiệu lực trong 365 ngày tính từ ngày rà soát; hết hạn sẽ nhận 0 điểm cho check hiệu lực."),
+    label("Kết luận", ownerReviewState),
+    label("Ngày rà soát", ownerReviewedAt),
+    label("Tham chiếu bằng chứng", ownerReviewRef)
+  );
+  const updateOwnerReview = () => {
+    const reviewed = ownerReviewState.value !== "unknown";
+    ownerReviewRef.disabled = !reviewed;
+    ownerReviewRef.required = reviewed;
+    ownerReviewedAt.disabled = !reviewed;
+    ownerReviewedAt.required = reviewed;
+  };
+  ownerReviewState.addEventListener("change", () => {
+    updateOwnerReview();
+    applyDomain();
+  });
+  updateOwnerReview();
+  f.append(ownerReviewCard);
+
+  const documentationLabels = {
+    purpose: "Mục đích và phạm vi sử dụng",
+    column_meaning: "Ý nghĩa các cột",
+    units: "Đơn vị đo hoặc định dạng",
+    keys: "Khóa và quan hệ giữa bảng",
+    constraints: "Quy tắc, giới hạn và giả định"
+  };
+  const documentationReview = old.documentation_review || {};
+  const documentationInputs = {};
+  const documentationCard = card("Checklist Documentation");
+  documentationCard.append(node("p", "Đánh dấu đạt/không đạt sau khi đối chiếu tài liệu với schema của dataset. Chọn không áp dụng khi mục thực sự không liên quan; mỗi kết luận cần tham chiếu hoặc lý do."));
+  for (const [key, title] of Object.entries(documentationLabels)) {
+    const saved = documentationReview[key] || { state: "unknown", ref: "" };
+    const state = pick([
+      ["unknown", "Chưa đối chiếu"],
+      ["pass", "Có và đã đối chiếu"],
+      ["fail", "Thiếu hoặc không khớp"],
+      ["not_applicable", "Không áp dụng"]
+    ], saved.state || "unknown");
+    const ref = inp(saved.ref || "");
+    ref.maxLength = 1000;
+    ref.placeholder = "Tên tài liệu/mục, URL hoặc lý do không áp dụng";
+    const row = card(title);
+    row.append(label("Trạng thái", state), label("Tham chiếu hoặc lý do", ref));
+    const update = () => {
+      const needsRef = state.value !== "unknown";
+      ref.disabled = !needsRef;
+      ref.required = needsRef;
+    };
+    state.addEventListener("change", () => { update(); applyDomain(); });
+    update();
+    documentationCard.append(row);
+    documentationInputs[key] = { state, ref };
+  }
+  f.append(documentationCard);
+
+  const incidentCoverage = old.incident_log || { state: "unknown", ref: "" };
+  const incidentCoverageState = pick([
+    ["unknown", "Chưa xác nhận độ bao phủ"],
+    ["pass", "Xác nhận sổ bao phủ đầy đủ cửa sổ"],
+    ["fail", "Sổ không bao phủ đầy đủ cửa sổ"]
+  ], incidentCoverage.state || "unknown");
+  const incidentCoverageRef = inp(incidentCoverage.ref || "");
+  incidentCoverageRef.maxLength = 1000;
+  incidentCoverageRef.placeholder = "Nguồn sổ, báo cáo kiểm toán hoặc căn cứ xác nhận độ bao phủ";
+  const incidentWindow = inp(String(old.incident_window_days ?? 90), "number");
+  incidentWindow.min = "1"; incidentWindow.max = "36500"; incidentWindow.step = "1";
+  fields.incident_window_days = incidentWindow;
+  const incidentAsOf = inp(old.incident_as_of || new Date().toISOString().slice(0, 10), "date");
+  fields.incident_as_of = incidentAsOf;
+  const incidentRows = Array.isArray(old.incident_records) ? old.incident_records.map(item => ({ ...item })) : [];
+  const incidentRowControls = [];
+  const incidentRowsBox = node("div");
+  const incidentCard = card("Sổ Incident history");
+  const addIncident = node("button", "Thêm sự cố", "btn-secondary");
+  addIncident.type = "button";
+  const renderIncidentRows = () => {
+    incidentRowsBox.replaceChildren();
+    incidentRowControls.length = 0;
+    incidentRows.forEach((item, index) => {
+      const id = inp(item.id || "");
+      const severity = pick([["minor", "Nhẹ"], ["medium", "Vừa"], ["severe", "Nghiêm trọng"]], item.severity || "minor");
+      const status = pick([["open", "Đang mở"], ["closed", "Đã đóng"]], item.status || "open");
+      const occurred = inp(item.occurred_at || "", "date");
+      const known = inp(item.known_at || "", "date");
+      const scope = inp(item.scope || "");
+      const remove = node("button", "Xóa", "btn-secondary");
+      remove.type = "button";
+      remove.addEventListener("click", () => { incidentRows.splice(index, 1); renderIncidentRows(); });
+      const row = card("Sự cố " + (index + 1));
+      row.append(label("ID duy nhất", id), label("Mức độ", severity), label("Trạng thái", status),
+                 label("Ngày xảy ra", occurred), label("Ngày được biết", known), label("Phạm vi/bảng liên quan", scope), remove);
+      incidentRowsBox.append(row);
+      incidentRowControls.push({ id, severity, status, occurred_at: occurred, known_at: known, scope });
+    });
+  };
+  addIncident.addEventListener("click", () => {
+    incidentRows.push({ id: "", severity: "minor", status: "open", occurred_at: "", known_at: "", scope: "" });
+    renderIncidentRows();
+  });
+  const updateIncidentCoverage = () => {
+    const reviewed = incidentCoverageState.value !== "unknown";
+    incidentCoverageRef.disabled = !reviewed;
+    incidentCoverageRef.required = reviewed;
+  };
+  incidentCoverageState.addEventListener("change", () => { updateIncidentCoverage(); applyDomain(); });
+  updateIncidentCoverage();
+  renderIncidentRows();
+  incidentCard.append(
+    node("p", "Điểm chỉ được suy ra từ sổ khi người đánh giá xác nhận sổ bao phủ đầy đủ cửa sổ. Sự cố được khử trùng theo ID; bản ghi chỉ tính nếu ngày xảy ra nằm trong cửa sổ và ngày được biết không muộn hơn ngày chốt."),
+    label("Độ bao phủ sổ", incidentCoverageState),
+    label("Căn cứ xác nhận", incidentCoverageRef),
+    label("Cửa sổ đánh giá (ngày)", incidentWindow),
+    label("Ngày chốt đánh giá", incidentAsOf),
+    incidentRowsBox, addIncident
+  );
+  f.append(incidentCard);
+
+  const ev = card("Bằng chứng và điểm người dùng"), context = ratingContext(profile);
   const manualShare = node("p"), automaticPanel = node("div");
-  ev.append(node("p", "Nhập điểm từ 0 đến 100 cho từng nhãn metadata. Các nhãn trong cùng tiêu chí có trọng số bằng nhau."), manualShare);
+  ev.append(node("p", "Nhập rating cho các tiêu chí quản trị còn lại. Freshness dùng mode và công thức đã chọn ở phần trên."), manualShare);
 
   const criteriaGrid = node("div", undefined, "criteria-grid");
   for (const [key, dimension] of Object.entries(profile.manual_criteria)) {
@@ -727,9 +943,16 @@ function formView(panel) {
     automaticPanel.replaceChildren();
     for (const [key, entries] of Object.entries(labelRatings)) {
       const labels = Object.values(entries);
-      for (const { entry, labelWeight } of labels) {
-        entry.disabled = !preset;
-        if (preset) labelWeight.textContent = "Trọng số: " + fmt(preset.weights[key] / labels.length) + "% điểm uy tín";
+      for (const [name, { entry, labelWeight }] of Object.entries(entries)) {
+        entry.disabled = !preset || (key === "freshness" &&
+          (freshnessMode.value === "periodic" || freshnessMode.value === "age" ||
+           (freshnessMode.value === "static" && name === "last_updated"))) ||
+          (key === "access" && name === "license" && licenseReviewState.value !== "unknown");
+        if (preset && key === "freshness" && freshnessMode.value === "static") {
+          labelWeight.textContent = name === "date_range" ? "Trọng số: " + fmt(preset.weights[key]) + "% điểm uy tín" : "Không áp dụng ở chế độ snapshot tĩnh";
+        } else if (preset && key === "freshness" && ["periodic", "age"].includes(freshnessMode.value)) {
+          labelWeight.textContent = "Được thay bằng phép đo theo công thức";
+        } else if (preset) labelWeight.textContent = "Trọng số: " + fmt(preset.weights[key] / labels.length) + "% điểm uy tín";
       }
     }
     if (!preset) return;
@@ -745,7 +968,7 @@ function formView(panel) {
     renderAutomatic(automaticPanel, profile, preset);
   }
 
-  f.prepend(domainCard, ev);
+  f.prepend(domainCard, freshnessCard, licenseReviewCard, ev);
   const submit = node("button", "Lưu đánh giá và tính điểm", "btn-primary");
   submit.disabled = ["running", "queued"].includes(v.state);
   f.append(submit);
@@ -755,7 +978,25 @@ function formView(panel) {
     submit.disabled = true;
     try {
       const form = { ...old, domain: domainSelect.value, domain_description: domainDescription.value.trim(), tables: {}, ratings: {}, manual_weights: {}, label_ratings: {} };
-      for (const [key, input] of Object.entries(fields)) form[key] = input.value;
+      form.license_review = { state: licenseReviewState.value, ref: licenseReviewRef.value.trim() };
+      form.owner_review = { state: ownerReviewState.value, ref: ownerReviewRef.value.trim() };
+      form.owner_reviewed_at = ownerReviewedAt.value;
+      form.documentation_review = Object.fromEntries(Object.entries(documentationInputs).map(([key, item]) => [
+        key, { state: item.state.value, ref: item.ref.value.trim() }
+      ]));
+      form.incident_log = { state: incidentCoverageState.value, ref: incidentCoverageRef.value.trim() };
+      form.incident_records = incidentRowControls.map(item => ({
+        id: item.id.value.trim(), severity: item.severity.value, status: item.status.value,
+        occurred_at: item.occurred_at.value, known_at: item.known_at.value, scope: item.scope.value.trim()
+      }));
+      for (const [key, input] of Object.entries(fields)) {
+        if (key === "fresh_date_columns") {
+          form[key] = [...input.selectedOptions].map(option => JSON.parse(option.value));
+        } else if (input.type === "number") {
+          form[key] = Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : 0;
+          if (["fresh_window_days", "fresh_due", "fresh_ontime", "incident_window_days"].includes(key)) form[key] = Math.trunc(form[key]);
+        } else form[key] = input.value;
+      }
       for (const [key, labels] of Object.entries(labelRatings)) {
         form.label_ratings[key] = {};
         for (const [name, { entry }] of Object.entries(labels)) {
@@ -773,6 +1014,7 @@ function formView(panel) {
 
   panel.append(f, automaticPanel);
   applyDomain();
+  updateFreshnessMode();
 }
 
 function savedLabelScore(evidence, key, name) {

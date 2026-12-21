@@ -1,9 +1,11 @@
 """Versioned model for automatic checks and user ratings."""
 import math
 import re
+import time
 from collections import Counter
+from datetime import date, datetime, timedelta, timezone
 
-VERSION = "8.2"
+VERSION = "8.7"
 WEIGHTS = {"quality":30,"lineage":10,"provenance":10,"freshness":10,"security":10,
            "access":10,"ownership":5,"documentation":5,"incidents":10}
 LABELS = dict(zip(WEIGHTS, ["Chất lượng","Lineage","Nguồn gốc","Độ mới","Bảo mật",
@@ -26,6 +28,18 @@ PROVENANCE_WEIGHTS = {
     "Nguồn được xác minh": 0.30,
     "Snapshot nguồn có định danh": 0.30,
     "Nội dung khớp bản tham chiếu": 0.40,
+}
+OWNERSHIP_WEIGHTS = {
+    "Đơn vị phát hành": 0.50,
+    "Chủ sở hữu và kênh liên hệ": 0.30,
+    "Xác nhận chủ sở hữu còn hiệu lực": 0.20,
+}
+DOCUMENTATION_ITEMS = {
+    "purpose": "Mục đích và phạm vi sử dụng",
+    "column_meaning": "Ý nghĩa các cột",
+    "units": "Đơn vị đo hoặc định dạng",
+    "keys": "Khóa và quan hệ giữa bảng",
+    "constraints": "Quy tắc, giới hạn và giả định",
 }
 METADATA_LABELS = {
     "freshness":{"last_updated":"Thời điểm cập nhật của nguồn","date_range":"Khoảng ngày trong dữ liệu"},
@@ -52,8 +66,8 @@ DOMAINS = {
 }
 DEFAULT_DOMAIN = DOMAINS["other"]
 FIELDS = {"source","snapshot","owner","contact","owner_review","source_verified","upstream",
-          "security","access","docs","freshness","fresh_due","fresh_ontime","incident_log",
-          "minor","medium","severe","open_minor","open_medium","open_severe","tables","purpose",
+          "security","access","docs","freshness","fresh_date_columns","fresh_window_days","fresh_due","fresh_ontime","fresh_valid_days","fresh_decay","incident_log",
+          "minor","medium","severe","open_minor","open_medium","open_severe","incident_window_days","incident_as_of","incident_records","tables","purpose","license_review","owner_reviewed_at","documentation_review",
           "ratings","manual_weights","domain","domain_description","label_ratings"}
 ATTEST = ("owner_review","source_verified","upstream","security","access","docs","incident_log")
 
@@ -76,13 +90,130 @@ def validate(form, profile):
             raise ValueError(f"{LABELS.get(key,key)}: cần tham chiếu cho kết luận đạt hoặc vi phạm.")
         out[key] = dict(state=state,ref=ref.strip())
     out["freshness"] = form.get("freshness","unknown")
-    if out["freshness"] not in ("unknown","static","periodic"):
+    if out["freshness"] not in ("unknown","static","periodic","age"):
         raise ValueError("Loại cập nhật không hợp lệ.")
-    for k in ("fresh_due","fresh_ontime","minor","medium","severe","open_minor","open_medium","open_severe"):
-        x = form.get(k,0)
+    incident_register_enabled=("incident_window_days" in form and "incident_records" in form)
+    for k,default in (("fresh_window_days",90),("fresh_due",0),("fresh_ontime",0),
+                      ("incident_window_days",90),
+                      ("minor",0),("medium",0),("severe",0),
+                      ("open_minor",0),("open_medium",0),("open_severe",0)):
+        x = form.get(k,default)
         if type(x) is not int or not 0<=x<=10000000:
             raise ValueError("Các số đếm phải là số nguyên không âm.")
         out[k] = x
+    if out["fresh_window_days"]<1:
+        raise ValueError("Cửa sổ freshness phải dài ít nhất một ngày.")
+    if out["incident_window_days"]<1:
+        raise ValueError("Cửa sổ sự cố phải dài ít nhất một ngày.")
+    if out["incident_window_days"]>36500:
+        raise ValueError("Cửa sổ sự cố không được vượt quá 36.500 ngày.")
+    incident_as_of=form.get("incident_as_of",datetime.now(timezone.utc).date().isoformat())
+    if not isinstance(incident_as_of,str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}",incident_as_of):
+        raise ValueError("Ngày chốt sổ sự cố phải theo định dạng YYYY-MM-DD.")
+    try:
+        incident_end=date.fromisoformat(incident_as_of)
+    except ValueError:
+        raise ValueError("Ngày chốt sổ sự cố không hợp lệ.")
+    if incident_end>datetime.now(timezone.utc).date():
+        raise ValueError("Ngày chốt sổ sự cố không thể nằm trong tương lai.")
+    out["incident_as_of"]=incident_as_of
+    records=form.get("incident_records",[])
+    if not isinstance(records,list) or len(records)>10000:
+        raise ValueError("Sổ sự cố phải là danh sách tối đa 10.000 bản ghi.")
+    normalized_records=[]; seen_ids=set()
+    for item in records:
+        if not isinstance(item,dict) or set(item)!={"id","severity","status","occurred_at","known_at","scope"}:
+            raise ValueError("Bản ghi sự cố không đúng cấu trúc.")
+        incident_id=item["id"]
+        if not isinstance(incident_id,str) or not incident_id.strip() or len(incident_id)>200:
+            raise ValueError("Mỗi sự cố cần ID không rỗng, tối đa 200 ký tự.")
+        normalized_id=incident_id.strip()
+        if normalized_id.casefold() in seen_ids:
+            raise ValueError("Sổ sự cố có ID trùng lặp.")
+        seen_ids.add(normalized_id.casefold())
+        if item["severity"] not in ("minor","medium","severe") or item["status"] not in ("open","closed"):
+            raise ValueError("Mức độ hoặc trạng thái sự cố không hợp lệ.")
+        parsed_dates={}
+        for date_key in ("occurred_at","known_at"):
+            value=item[date_key]
+            if not isinstance(value,str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}",value):
+                raise ValueError("Ngày sự cố phải theo định dạng YYYY-MM-DD.")
+            try:
+                parsed_dates[date_key]=date.fromisoformat(value)
+            except ValueError:
+                raise ValueError("Ngày sự cố không hợp lệ.")
+            if parsed_dates[date_key]>datetime.now(timezone.utc).date():
+                raise ValueError("Ngày sự cố không thể nằm trong tương lai.")
+        if parsed_dates["known_at"]<parsed_dates["occurred_at"]:
+            raise ValueError("Ngày ghi nhận sự cố không thể trước ngày xảy ra.")
+        scope=item["scope"]
+        if not isinstance(scope,str) or len(scope)>500:
+            raise ValueError("Phạm vi sự cố không hợp lệ.")
+        normalized_records.append(dict(id=normalized_id,severity=item["severity"],status=item["status"],
+                                       occurred_at=item["occurred_at"],known_at=item["known_at"],scope=scope.strip()))
+    out["incident_records"]=normalized_records
+    out["incident_register_enabled"]=incident_register_enabled
+    for k,default in (("fresh_valid_days",365),("fresh_decay",1.0)):
+        x=form.get(k,default)
+        if type(x) not in (int,float) or not math.isfinite(x) or x<=0 or x>10000000:
+            raise ValueError("Thời hạn hữu ích và hệ số suy giảm phải là số dương hữu hạn.")
+        out[k]=float(x)
+    date_columns=form.get("fresh_date_columns",[])
+    if not isinstance(date_columns,list) or len(date_columns)>256:
+        raise ValueError("Danh sách cột ngày cho Freshness không hợp lệ.")
+    available={(table["name"],column["name"])
+               for table in profile.get("tables",[]) for column in table.get("columns",[])
+               if column.get("observed_max") is not None and column.get("suggested_type")=="date/time"}
+    out["fresh_date_columns"]=[]
+    for item in date_columns:
+        if (not isinstance(item,dict) or set(item)!={"table","column"} or
+                not isinstance(item["table"],str) or not isinstance(item["column"],str) or
+                (item["table"],item["column"]) not in available):
+            raise ValueError("Cột Freshness phải là cột ngày/giờ đã được profile.")
+        if item not in out["fresh_date_columns"]:
+            out["fresh_date_columns"].append(item)
+    reviewed_at=form.get("owner_reviewed_at","")
+    if not isinstance(reviewed_at,str) or len(reviewed_at)>10:
+        raise ValueError("Ngày xác nhận chủ sở hữu không hợp lệ.")
+    if reviewed_at:
+        try:
+            parsed_review_date=date.fromisoformat(reviewed_at)
+        except ValueError:
+            raise ValueError("Ngày xác nhận chủ sở hữu phải theo định dạng YYYY-MM-DD.")
+        if parsed_review_date>datetime.now(timezone.utc).date():
+            raise ValueError("Ngày xác nhận chủ sở hữu không thể nằm trong tương lai.")
+    elif out["owner_review"]["state"] in ("pass","fail"):
+        raise ValueError("Cần ngày xác nhận khi có kết luận về chủ sở hữu.")
+    out["owner_reviewed_at"]=reviewed_at
+    documentation_review=form.get("documentation_review")
+    if documentation_review is not None:
+        if not isinstance(documentation_review,dict) or set(documentation_review)!=set(DOCUMENTATION_ITEMS):
+            raise ValueError("Checklist Documentation phải có đúng các mục được định nghĩa.")
+        normalized={}
+        for key,item in documentation_review.items():
+            if not isinstance(item,dict) or set(item)!={"state","ref"}:
+                raise ValueError("Bằng chứng checklist Documentation không hợp lệ.")
+            state,ref=item["state"],item["ref"]
+            if state not in ("unknown","pass","fail","not_applicable") or not isinstance(ref,str) or len(ref)>1000:
+                raise ValueError("Trạng thái hoặc tham chiếu checklist Documentation không hợp lệ.")
+            if state!="unknown" and not ref.strip():
+                raise ValueError("Mỗi mục Documentation đã kết luận cần tham chiếu tài liệu hoặc lý do không áp dụng.")
+            normalized[key]=dict(state=state,ref=ref.strip())
+        out["documentation_review"]=normalized
+    else:
+        out["documentation_review"]=None
+    license_review=form.get("license_review")
+    if license_review is not None:
+        if not isinstance(license_review,dict) or set(license_review)!={"state","ref"}:
+            raise ValueError("Kết quả rà soát giấy phép không hợp lệ.")
+        state,ref=license_review["state"],license_review["ref"]
+        if state not in ("unknown","pass","fail","not_applicable") or not isinstance(ref,str) or len(ref)>1000:
+            raise ValueError("Trạng thái hoặc tham chiếu rà soát giấy phép không hợp lệ.")
+        if state!="unknown" and not ref.strip():
+            raise ValueError("Cần tham chiếu cho kết luận rà soát giấy phép.")
+        out["license_review"]=dict(state=state,ref=ref.strip())
+    else:
+        out["license_review"]=None
     if out["fresh_ontime"]>out["fresh_due"] or any(out["open_"+k]>out[k] for k in ("minor","medium","severe")):
         raise ValueError("Số trường hợp con vượt quá tổng.")
     ratings = form.get("ratings", {})
@@ -258,7 +389,7 @@ def equal_label_weights(groups):
     return result
 
 
-def automatic_evaluation(profile, weights=WEIGHTS, table_configs=None):
+def automatic_evaluation(profile, weights=WEIGHTS, table_configs=None, documentation_review=None):
     groups={key:[] for key in AUTOMATIC}
     tables={}
     manifest=profile.get("manifest",[])
@@ -315,6 +446,13 @@ def automatic_evaluation(profile, weights=WEIGHTS, table_configs=None):
     groups["documentation"].append(check("Có tệp tài liệu hoặc mô tả ở nguồn",
                                           100 if documents or source_description else 0,
                                           detail=document_detail or source_description or "Chưa ghi nhận tài liệu hoặc mô tả"))
+    if documentation_review:
+        for key,label in DOCUMENTATION_ITEMS.items():
+            item=documentation_review[key]
+            score={"pass":100,"fail":0,"unknown":None,"not_applicable":None}[item["state"]]
+            groups["documentation"].append(check("Checklist tài liệu đã đối chiếu",score,
+                                                   detail=f"{label}: {item['state']}; tham chiếu/lý do: {item['ref'] or 'chưa có'}",
+                                                   na=item["state"]=="not_applicable"))
     provenance_v2=bool(profile.get("provenance_policy"))
     if provenance_v2:
         source_state=source.get("state")
@@ -401,9 +539,129 @@ def automatic_evaluation(profile, weights=WEIGHTS, table_configs=None):
     return summarize(equal_label_weights(groups),weights),tables
 
 
-def manual_evaluation(label_ratings, weights):
-    return summarize({key:[check(label,label_ratings.get(key,{}).get(name))
-                           for name,label in METADATA_LABELS[key].items()] for key in MANUAL},weights)
+def freshness_metrics(label_ratings, form, profile):
+    mode=form.get("freshness","unknown")
+    ratings=label_ratings.get("freshness",{})
+    if mode=="periodic":
+        due=form.get("fresh_due",0)
+        ontime=form.get("fresh_ontime",0)
+        window=form.get("fresh_window_days",90)
+        return [check("Kỳ cập nhật đúng hạn",ratio(ontime,due),
+                      detail=f"{ontime}/{due} kỳ đến đúng hạn trong {window} ngày" if due else
+                             "Chưa khai báo kỳ dự kiến trong cửa sổ đánh giá")]
+    if mode=="age":
+        selected={(item["table"],item["column"]) for item in form.get("fresh_date_columns",[])}
+        checks=[]
+        for table in profile.get("tables",[]):
+            for column in table.get("columns",[]):
+                if (table.get("name"),column.get("name")) not in selected:
+                    continue
+                value=column.get("observed_max")
+                try:
+                    parsed=datetime.fromisoformat(str(value).replace("Z","+00:00"))
+                    latest=parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+                except (TypeError,ValueError):
+                    checks.append(check("Mức tuổi dữ liệu trong ngưỡng hữu ích",None,
+                                        detail="observed_max không phải timestamp ISO hợp lệ",
+                                        scope=f'{table["name"]} / {column["name"]}'))
+                    continue
+                observed_at=profile.get("observed_at",time.time())
+                try:
+                    reference=datetime.fromtimestamp(float(observed_at),tz=timezone.utc)
+                except (TypeError,ValueError,OverflowError,OSError):
+                    checks.append(check("Mức tuổi dữ liệu trong ngưỡng hữu ích",None,
+                                        detail="Thời điểm profiling không hợp lệ",
+                                        scope=f'{table["name"]} / {column["name"]}'))
+                    continue
+                age_days=max(0,(reference-latest).total_seconds()/86400)
+                useful_days=form["fresh_valid_days"]
+                decay=form["fresh_decay"]
+                score=100*max(0,1-age_days/useful_days)**decay
+                checks.append(check("Mức tuổi dữ liệu trong ngưỡng hữu ích",score,
+                                    detail=f"Tuổi {age_days:.2f} ngày; thời hạn {useful_days:g} ngày; hệ số {decay:g}",
+                                    scope=f'{table["name"]} / {column["name"]}'))
+        if not selected:
+            return [check("Mức tuổi dữ liệu trong ngưỡng hữu ích",None,
+                          detail="Chưa chọn cột ngày/giờ đại diện cho tuổi dữ liệu")]
+        return checks
+    if mode=="static":
+        return [check("Khoảng thời gian phù hợp mục đích",None,na=True,
+                      detail="Snapshot tĩnh không đánh giá theo lịch cập nhật"),
+                check("Khoảng ngày đáp ứng mục đích",ratings.get("date_range"),
+                      detail="Rating người dùng về phạm vi thời gian cần cho mục đích")]
+    return [check(label,ratings.get(name)) for name,label in METADATA_LABELS["freshness"].items()]
+
+
+def incident_metrics(form):
+    coverage=form["incident_log"]
+    if coverage["state"]!="pass":
+        return check("Điểm từ incident register",None,
+                     detail=("Sổ chưa được xác nhận bao phủ trọn cửa sổ; không kết luận rằng không có sự cố"
+                             if coverage["state"]=="fail" else "Chưa xác nhận độ bao phủ của sổ sự cố"))
+    end=date.fromisoformat(form["incident_as_of"])
+    start=end-timedelta(days=form["incident_window_days"]-1)
+    penalties={"minor":5,"medium":15,"severe":30}
+    selected=[item for item in form["incident_records"]
+              if start<=date.fromisoformat(item["occurred_at"])<=end and
+              date.fromisoformat(item["known_at"])<=end]
+    penalty=sum(penalties[item["severity"]]*(1.5 if item["status"]=="open" else 1) for item in selected)
+    score=max(0,100-penalty)
+    ids=[item["id"] for item in selected]
+    id_detail=", ".join(ids[:100])+(f", … (+{len(ids)-100})" if len(ids)>100 else "")
+    return check("Điểm từ incident register",score,
+                 detail=(f"{len(selected)} sự cố duy nhất trong {start.isoformat()}–{end.isoformat()}; "
+                         f"tổng phạt {penalty:g}; IDs: {id_detail or 'không có'}; "
+                         f"cửa sổ được xác nhận; tham chiếu: {coverage['ref']}"))
+
+
+def manual_evaluation(label_ratings, weights, form=None, profile=None):
+    groups={key:[check(label,label_ratings.get(key,{}).get(name))
+                 for name,label in METADATA_LABELS[key].items()] for key in MANUAL}
+    if form is not None:
+        groups["freshness"]=freshness_metrics(label_ratings,form,profile or {})
+        incident=incident_metrics(form)
+        if form.get("incident_register_enabled") and form["incident_log"]["state"] in ("pass","fail"):
+            groups["incidents"]=[incident]
+        else:
+            groups["incidents"]=[check("Bảng liên quan đến sự cố",
+                                        label_ratings.get("incidents",{}).get("incident_tables"))]
+        review=form.get("license_review")
+        if review:
+            state,ref=review["state"],review["ref"]
+            if state=="pass":
+                score=100; detail=f"Rà soát đạt; tham chiếu: {ref}"
+            elif state=="fail":
+                score=0; detail=f"Rà soát không đạt; tham chiếu: {ref}"
+            elif state=="not_applicable":
+                score=None; detail=f"Được xác nhận không áp dụng; tham chiếu: {ref}"
+            else:
+                score=label_ratings.get("access",{}).get("license")
+                detail="Chưa có kết luận có tham chiếu" if score is None else "Dùng rating thủ công chưa có tham chiếu"
+            groups["access"]=[groups["access"][0],check("Giấy phép dữ liệu",score,detail=detail,
+                                                            na=state=="not_applicable")]
+        owner_review=form.get("owner_review",{"state":"unknown","ref":""})
+        owner_state=owner_review.get("state","unknown")
+        reviewed_at=form.get("owner_reviewed_at","")
+        if owner_state=="fail":
+            review_score=0
+            review_detail=f"Xác nhận không đạt ngày {reviewed_at}; tham chiếu: {owner_review.get('ref','')}"
+        elif owner_state=="pass" and reviewed_at:
+            age_days=(datetime.now(timezone.utc).date()-date.fromisoformat(reviewed_at)).days
+            review_score=100 if age_days<=365 else 0
+            review_detail=(f"Xác nhận còn hiệu lực, {age_days} ngày; tham chiếu: {owner_review.get('ref','')}"
+                           if age_days<=365 else
+                           f"Xác nhận quá hạn, {age_days} ngày > 365 ngày; tham chiếu: {owner_review.get('ref','')}")
+        else:
+            review_score=None
+            review_detail="Chưa có xác nhận chủ sở hữu còn hiệu lực"
+        groups["ownership"]=[
+            check("Đơn vị phát hành",label_ratings.get("ownership",{}).get("publisher"),weight=OWNERSHIP_WEIGHTS["Đơn vị phát hành"]),
+            check("Chủ sở hữu và kênh liên hệ",label_ratings.get("ownership",{}).get("owner_contact"),
+                  weight=OWNERSHIP_WEIGHTS["Chủ sở hữu và kênh liên hệ"]),
+            check("Xác nhận chủ sở hữu còn hiệu lực",review_score,
+                  weight=OWNERSHIP_WEIGHTS["Xác nhận chủ sở hữu còn hiệu lực"],detail=review_detail),
+        ]
+    return summarize(groups,weights)
 
 
 def preview(profile):
@@ -436,8 +694,8 @@ def evaluate(profile,form):
     weights=domain["weights"]
     automatic_share=sum(weights[key] for key in AUTOMATIC)
     manual_share=100-automatic_share
-    automatic,tables=automatic_evaluation(profile,weights,f["tables"])
-    manual=manual_evaluation(f["label_ratings"],weights)
+    automatic,tables=automatic_evaluation(profile,weights,f["tables"],f["documentation_review"])
+    manual=manual_evaluation(f["label_ratings"],weights,f,profile)
     blockers=[]
     for t in profile["tables"]:
         key=f["tables"][t["name"]]["key"]
