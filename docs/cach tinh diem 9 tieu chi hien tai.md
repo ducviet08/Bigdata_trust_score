@@ -2,7 +2,7 @@
 
 ## 1. Phạm vi
 
-Tài liệu mô tả hành vi trong mã hiện tại của Workspace, model 8.2 trên branch phát triển. Các phần Quality, Lineage và Provenance giữ mô tả cách tính trước thay đổi tương ứng rồi trình bày phần đã thêm ở dưới. Đây là tài liệu hiện trạng, khác với [thiết kế cải tiến](huong%20phat%20trien%20va%20mo%20hinh%20cham%20diem.md).
+Tài liệu mô tả hành vi trong mã hiện tại của Workspace, model 8.7 trên branch phát triển. Các phần Quality, Lineage, Provenance, Freshness, Access compliance, Ownership, Documentation và Incident history giữ mô tả cách tính trước thay đổi tương ứng rồi trình bày phần đã thêm ở dưới. Đây là tài liệu hiện trạng, khác với [thiết kế cải tiến](huong%20phat%20trien%20va%20mo%20hinh%20cham%20diem.md).
 
 Nguồn đối chiếu là [model.py](../trust_workspace/model.py), [profiling.py](../trust_workspace/profiling.py), [workflow.py](../trust_workspace/workflow.py), [sources.py](../trust_workspace/sources.py) và [app.js](../trust_workspace/static/app.js). Các ví dụ số là dữ liệu giả định để giải thích công thức. Chưa chạy một phiên đánh giá thực tế để xác nhận các số ví dụ.
 
@@ -39,7 +39,7 @@ flowchart TD
 5. `summarize` tổng hợp các check. Dataset chỉ có điểm tổng khi cả hai nhóm được xem là hoàn tất. Khóa đã xác nhận có thể tạo blocker.
 6. Worker lưu kết quả, bằng chứng đầu vào và so sánh với lần chấm trước nếu có.
 
-Có 4 chiều tự động là Quality, Lineage, Provenance, Documentation. Có 5 chiều thủ công là Freshness, Security, Access compliance, Ownership, Incident history. Nhãn metadata giúp người dùng quyết định điểm, hệ thống hiện chưa suy ra các điểm thủ công trực tiếp từ metadata.
+Có 4 chiều tự động là Quality, Lineage, Provenance, Documentation. Có 5 chiều thuộc nhóm người dùng cung cấp policy/bằng chứng là Freshness, Security, Access compliance, Ownership, Incident history. Một số check Freshness, Access và Ownership đã được tính từ policy/kết luận do người dùng khai báo; các rating publisher, owner/contact, security và incident vẫn cần người dùng nhập.
 
 ## 3. Quy tắc tổng hợp đang dùng
 
@@ -688,7 +688,7 @@ Coverage  = 100%
 - Nếu khóa người dùng xác nhận có dòng thiếu hoặc trùng, `blockers` ghi tên bảng và trạng thái là `blocked`. Trạng thái này ưu tiên hơn `provisional` và `assessed`.
 - Nếu không có blocker và cả hai nhóm hoàn tất, trạng thái là `assessed`. Trạng thái này phản ánh điều kiện hoàn tất của scorer hiện tại.
 
-## 15. Những gì form hiện chưa điều khiển điểm
+## 15. Trường form chưa điều khiển điểm đầy đủ
 
 | Trường | Hành vi hiện tại |
 |---|---|
@@ -697,8 +697,13 @@ Coverage  = 100%
 | `check_refs`, `check_validity` | Điều khiển áp dụng phép đo; bật nhưng không có rule/kết quả sẽ là chưa đánh giá |
 | `weight` của bảng | Validate khoảng giá trị, chưa dùng trong tổng hợp Quality |
 | `source`, `snapshot` | Lưu hoặc xác thực form, chưa trực tiếp tạo điểm provenance |
-| Các trường xác nhận có `state` và `ref` | Validate tham chiếu cho kết luận pass/fail, chưa dùng trực tiếp thay rating |
-| `fresh_due`, `fresh_ontime`, các số đếm sự cố | Validate số đếm, chưa dùng tính Freshness hoặc Incident history |
+| `license_review` | Lưu trạng thái rà soát giấy phép và tham chiếu; không tự diễn giải điều khoản |
+| `owner_review`, `owner_reviewed_at` | Ownership dùng trạng thái, tham chiếu và ngày rà soát để chấm check hiệu lực; ngưỡng hiện tại là 365 ngày |
+| `documentation_review` | Lưu trạng thái, điểm và tham chiếu cho năm mục checklist Documentation; kết luận do người đánh giá nhập |
+| Các trường xác nhận khác có `state` và `ref` | Validate tham chiếu cho kết luận pass/fail, chưa dùng trực tiếp thay rating |
+| `freshness`, `fresh_window_days`, `fresh_due`, `fresh_ontime` | Freshness dùng mode periodic để tính tỷ lệ đúng hạn; số kỳ vẫn do người dùng khai báo |
+| `fresh_date_columns`, `fresh_valid_days`, `fresh_decay` | Dùng trong mode age; hệ thống chưa tự xác nhận cột đại diện hay thời hạn hữu ích |
+| `incident_log`, `incident_records`, `incident_window_days`, `incident_as_of` | Sổ đã xác nhận được khử trùng theo ID, lọc theo cửa sổ/ngày biết và chấm phạt theo severity/trạng thái |
 | `purpose` | Lưu mục đích, chưa tự tạo bộ trọng số hoặc quy tắc riêng theo mục đích |
 
 ## 16. Cách đọc kết quả
