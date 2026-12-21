@@ -587,6 +587,26 @@ Phần 10.1–10.3 mô tả cách tính trước thay đổi. Trên branch này,
 
 Ở cấp dataset, hai loại nhãn có trọng số ngang nhau nếu áp dụng. Điểm nhãn cột là trung bình check của các bảng. Ví dụ một check tài liệu 100 và trung bình các bảng 90 → Documentation = 95. Ở cấp bảng, phần documentation trong report bảng chỉ dùng check tên và kiểu cột.
 
+### 11.4. Checklist tài liệu đối chiếu với schema trên branch 8.6
+
+Các mục 11.1–11.3 giữ nguyên cách tính tự động trước thay đổi. Branch 8.6 thêm checklist có bằng chứng để bù phần hệ thống chỉ biết tài liệu có tồn tại, chưa biết tài liệu có đủ nội dung và khớp schema hay không.
+
+- **Input** `documentation_review` gồm năm mục: `purpose` (mục đích/phạm vi), `column_meaning` (ý nghĩa cột), `units` (đơn vị/định dạng), `keys` (khóa/quan hệ), `constraints` (quy tắc/giới hạn/giả định). Mỗi mục nhận trạng thái `unknown`, `pass`, `fail` hoặc `not_applicable`, kèm tham chiếu hoặc lý do. Với mọi trạng thái đã kết luận, tham chiếu là bắt buộc.
+- **Pipeline** Người đánh giá đối chiếu tài liệu với schema và ghi trạng thái cùng vị trí tài liệu, URL hoặc lý do không áp dụng. Backend validate đúng tập mục, trạng thái và tham chiếu. Scorer thêm các check checklist vào chiều Documentation; các check cũ về tồn tại tài liệu/mô tả nguồn và tên/kiểu cột vẫn được giữ.
+- **Công thức từng mục** `pass → 100`, `fail → 0`, `unknown → null`, `not_applicable → N/A` và bị loại khỏi mẫu số. Năm mục checklist có trọng số bằng nhau trong nhóm checklist; các nhóm “tài liệu tồn tại”, “schema cột”, “checklist” được tổng hợp ngang nhau. Vì vậy mỗi nhóm đóng góp một phần ba trọng số Documentation khi áp dụng.
+- **Output** Các check checklist lưu nhãn, điểm, trạng thái, detail và tham chiếu. Điểm Documentation được chuẩn hóa trên các check có điểm; coverage giảm khi mục còn unknown. Nếu có mục áp dụng nhưng unknown, chiều này chưa complete và có thể làm điểm dataset ở trạng thái provisional.
+- **Ví dụ** `purpose=pass`, `column_meaning=pass`, `units=not_applicable`, `keys=fail`, `constraints=unknown`: checklist = `(100+100+0)/3 = 66,67`, coverage checklist = `3/4 = 75%`. N/A không nằm trong mẫu số; unknown nằm trong mẫu số nhưng chưa đóng góp điểm. Điểm Documentation cuối còn kết hợp với hai nhóm check cũ theo trọng số bằng nhau.
+
+**Đối chiếu mã** [model.py](../trust_workspace/model.py) · [app.js](../trust_workspace/static/app.js) · [profiling.py](../trust_workspace/profiling.py) · [workflow.py](../trust_workspace/workflow.py)
+
+**Mức hoàn thiện và độ chính xác** Đã có form, validation, lưu bằng chứng và điểm theo checklist cho phiên bản hiện tại. Hai check cũ vẫn được tính; checklist đo mức đầy đủ theo năm mục đã định nghĩa. Kết luận checklist do người đánh giá nhập, chưa được NLP hay parser xác minh nội dung tài liệu. Một tham chiếu hợp lệ về cú pháp không chứng minh tài liệu đúng; mục nghĩa cột cũng chưa được chấm từng cột riêng.
+
+**Hướng phát triển** Chuyển `column_meaning` thành coverage theo từng cột; gắn mỗi mục với bảng/schema version và vị trí cụ thể trong tài liệu; phân biệt tài liệu do owner phê duyệt với tài liệu nháp; bổ sung lịch sử thay đổi. Sau đó có thể dùng parser để trích xuất ứng viên và yêu cầu người chịu trách nhiệm xác nhận, tránh tự động coi văn bản tìm thấy là bằng chứng đúng.
+
+**Kiểm thử đề xuất** (1) thiếu mục hoặc key lạ bị từ chối; (2) trạng thái ngoài danh sách, ref quá dài hoặc ref rỗng ở trạng thái kết luận bị từ chối; (3) pass/fail/unknown/N/A ánh xạ đúng lần lượt 100/0/null/N/A; (4) N/A không tính vào mẫu số, unknown làm giảm coverage; (5) tính đúng trung bình checklist và tổng hợp ba nhóm ngang nhau; (6) kiểm tra hai check cũ vẫn giữ điểm; (7) evidence của run lưu lại trạng thái và tham chiếu từng mục.
+
+**Nguồn tham khảo** [The Five Facets of Data Quality Assessment](https://arxiv.org/abs/2403.00526) · [Framework to Automatically Determine the Quality of Open Data Catalogs](https://arxiv.org/abs/2307.15464) · [W3C PROV](https://www.w3.org/TR/prov-overview/)
+
 ## 12. Incident history
 
 **Trọng số chung 10%.** Đây là chiều thủ công.
