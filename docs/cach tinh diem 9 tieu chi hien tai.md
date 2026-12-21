@@ -333,9 +333,11 @@ Ba loại nhãn có trọng số ngang nhau trong chiều khi đều áp dụng.
 
 ## 7. Freshness
 
-**Trọng số chung 10%.** Chiều này hiện dùng điểm người dùng nhập.
+**Trọng số chung 10%.** Freshness tiếp tục nằm trong nhóm người dùng cung cấp policy/bằng chứng, nhưng branch 8.3 hỗ trợ công thức từ kỳ đến hạn hoặc tuổi dữ liệu.
 
 ### 7.1. Thời điểm cập nhật của nguồn
+
+**Cách tính trước branch 8.3** Input là rating 0–100. Ngày nguồn hiển thị làm ngữ cảnh, không tính điểm.
 
 - **Input** `label_ratings.freshness.last_updated` là số 0–100 do người dùng nhập. Giao diện có thể hiển thị ngày cập nhật từ metadata nguồn.
 - **Pipeline** Giao diện gửi điểm, `validate_label_ratings` kiểm tra miền điểm, `manual_evaluation` tạo check từ số đó.
@@ -355,6 +357,8 @@ Ba loại nhãn có trọng số ngang nhau trong chiều khi đều áp dụng.
 
 ### 7.2. Khoảng ngày trong dữ liệu
 
+**Cách tính trước branch 8.3** Người dùng nhập rating 0–100. Profiler hiển thị min/max của cột ngày nhưng scorer không dùng các giá trị đó để tính điểm.
+
 - **Input** `label_ratings.freshness.date_range`. Giao diện có thể hiển thị min/max của các cột được gợi ý là thời gian.
 - **Pipeline** Người dùng đọc ngữ cảnh và nhập điểm. Backend không tính điểm từ min/max.
 - **Công thức** Điểm check bằng rating nhập vào.
@@ -371,11 +375,25 @@ Ba loại nhãn có trọng số ngang nhau trong chiều khi đều áp dụng.
 
 **Nguồn tham khảo** [Cai và Zhu](https://doi.org/10.5334/dsj-2015-002) · [Batini](https://doi.org/10.1145/1541880.1541883)
 
-### 7.3. Tổng hợp Freshness
+### 7.3. Tổng hợp Freshness trước branch 8.3
 
 Hai nhãn có trọng số bằng nhau. Ví dụ 80 và 100 → (80 + 100) / 2 = 90. Nếu chỉ nhập 80, điểm chiều trên phần đã nhập là 80 và coverage chiều là 50%. Điểm tổng dataset chưa được công bố khi còn check áp dụng thiếu điểm.
 
 Các trường `freshness`, `fresh_due` và `fresh_ontime` được xác thực nếu có, nhưng chưa dùng để tính điểm Freshness. Dữ liệu snapshot tĩnh chưa tự chuyển check này thành N/A.
+
+### 7.4. Freshness theo mode trên branch 8.3
+
+- **Input** Mode freshness, cửa sổ kỳ cập nhật theo ngày, số kỳ dự kiến và đến đúng hạn; hoặc danh sách cột ngày/giờ chọn rõ theo bảng, thời hạn hữu ích V và hệ số suy giảm s. Rating date_range hiện có vẫn dùng cho snapshot tĩnh.
+- **Pipeline** Mode periodic đọc due/ontime từ form và tính trực tiếp. Mode age tính tuổi riêng cho từng cột date/time được chọn, so observed_max của cột với profile.observed_at, rồi tính C theo ngày. Các check cột được tổng hợp đồng trọng số để ngày mới ở một bảng không che ngày cũ ở bảng khác. Mode static bỏ phép đo lịch và giữ rating khoảng ngày. Mode unknown dùng hai rating hiện tại để tương thích.
+- **Công thức periodic** F = 100 × số_kỳ_đúng_hạn / số_kỳ_dự_kiến trong cửa sổ đã khai báo. Due bằng 0 là UNKNOWN.
+- **Công thức age** F = 100 × max(0, 1 − C/V)^s, trong đó C là số ngày từ observed_max tới thời điểm profiling, V là thời hạn hữu ích dương và s là hệ số suy giảm dương. Tuổi âm được chặn về 0. Không tìm thấy ngày/giờ hoặc timestamp hợp lệ là UNKNOWN.
+- **Output** Một check Freshness cho mode periodic hoặc age. Snapshot tĩnh có một check rating khoảng ngày áp dụng, còn check lịch được đánh dấu N/A. Mode unknown giữ hai rating cũ và cách tổng hợp bằng nhau.
+- **Mức hoàn thiện** Công thức và luồng UI/backend đã nối. Mode periodic vẫn dựa vào số kỳ người dùng khai báo, chưa lấy lịch giao nhận từ scheduler. Mode age lấy ngày mới nhất tự động nhưng không xác minh timezone/ý nghĩa cột nghiệp vụ, và V/s do người dùng chọn. Snapshot tĩnh vẫn là rating thủ công.
+- **Kiểm thử đề xuất** 9/10 kỳ đúng hạn trong 90 ngày cho 90. Due=0 phải UNKNOWN. Với tuổi dữ liệu C=5 ngày, V=10 ngày, s=1 thì điểm 50; s=2 thì 25. C≥V phải ra 0. Không chọn cột ngày phải UNKNOWN. Kiểm thử nhiều bảng để xác nhận ngày mới của một bảng không che tuổi lớn của bảng kia. Mode static chỉ tính rating date_range. Mode unknown giữ trung bình hai rating cũ. Kiểm tra ontime không vượt due, V/s phải hữu hạn dương, và so sánh lịch sử phải không comparable khi đổi mode, cửa sổ, V hoặc s.
+
+**Mã** [model.py](../trust_workspace/model.py) · [app.js](../trust_workspace/static/app.js) · [workflow.py](../trust_workspace/workflow.py) · [profiling.py](../trust_workspace/profiling.py)
+
+**Giới hạn vận hành** Freshness được tính trong nhóm điểm manual vì policy và số kỳ/V/s do người dùng cung cấp. Điểm trong mode periodic/age là phép tính xác định từ input, không phải xác minh độc lập rằng lịch hoặc policy được khai báo là đúng.
 
 ## 8. Security
 
