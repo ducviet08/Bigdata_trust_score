@@ -462,6 +462,21 @@ Các trường `freshness`, `fresh_due` và `fresh_ontime` được xác thực 
 
 Điểm chiều là trung bình các rating đã nhập. Hai rating 80 và 90 → 85. Nếu thiếu một nhãn thì coverage chiều là 50%; việc thiếu vẫn ảnh hưởng trạng thái hoàn tất của dataset. Điểm này là nhận định người dùng trong phạm vi hai nhãn.
 
+### 9.4. Rà soát giấy phép trên branch 8.4
+
+**Phạm vi** Bổ sung cách lưu kết luận rà soát giấy phép gắn với mục đích và tham chiếu bằng chứng. Hệ thống không tự kết luận điều khoản giấy phép có cho phép mục đích sử dụng hay không. Nhãn bucket IAM ở 9.1 giữ nguyên cách chấm hiện tại.
+
+- **Input** Tên giấy phép nguồn nếu có, mục đích sử dụng đã khai báo, trạng thái rà soát do người đánh giá chọn và tham chiếu tới điều khoản, bản ghi rà soát hoặc bằng chứng tương đương. Rating giấy phép cũ vẫn được hỗ trợ khi trạng thái là unknown.
+- **Pipeline** Giao diện hiển thị giấy phép nguồn làm ngữ cảnh. Người dùng ghi nhận kết luận pass, fail hoặc not_applicable cùng tham chiếu bắt buộc. Backend xác thực trạng thái và tham chiếu, rồi tạo check cho nhãn license. UNKNOWN không có kết luận dùng rating cũ nếu có, nếu không thì score null.
+- **Công thức** pass = 100, fail = 0, not_applicable loại check khỏi mẫu số, unknown dùng rating 0–100 cũ hoặc null. Tham chiếu thiếu ở trạng thái kết luận bị từ chối khi validate.
+- **Output** Check giấy phép có điểm, trạng thái không áp dụng hoặc chưa có điểm, cùng detail của kết luận và tham chiếu. Điểm Access vẫn tổng hợp với nhãn bucket IAM theo cách hiện tại. Nếu license là N/A, trọng số Access còn lại được chuẩn hóa theo quy tắc summarize.
+- **Mức hoàn thiện** Đã lưu kết luận có tham chiếu và gắn với version/form được lưu. Đây là attestation của người rà soát, chưa kiểm tra tính xác thực của tài liệu tham chiếu, chưa đối chiếu điều khoản tự động và chưa xác minh quyền của người rà soát. Metadata licenseName chỉ làm ngữ cảnh.
+- **Kiểm thử đề xuất** pass với tham chiếu cho 100, fail có tham chiếu cho 0. Thiếu ref ở pass/fail/not_applicable phải bị validate từ chối. not_applicable phải bị loại khỏi mẫu số. unknown không có rating phải null, có rating cũ thì dùng rating đó. Thay đổi tham chiếu phải được lưu trong evidence của run. Kiểm tra giữ nguyên kết quả bucket IAM khi chỉ đổi trạng thái license.
+
+**Mã** [model.py](../trust_workspace/model.py) · [app.js](../trust_workspace/static/app.js) · [sources.py](../trust_workspace/sources.py) · [workflow.py](../trust_workspace/workflow.py)
+
+**Giới hạn** Đánh giá tương thích giấy phép với mục đích vẫn cần người chịu trách nhiệm xem điều khoản và ghi bằng chứng. Điểm hệ thống phản ánh kết luận được ghi, không thay cho kết luận pháp lý.
+
 ## 10. Ownership
 
 **Trọng số chung 5%.** Hai nhãn thủ công tham gia tính điểm.
