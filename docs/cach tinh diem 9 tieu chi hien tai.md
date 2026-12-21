@@ -106,6 +106,19 @@ Các giá trị là phần trăm trong mã. Domain được chọn khi chấm. M
 
 **Trọng số chiều** 30% trong domain `other`, có thể thay đổi theo domain. Quality hiện được tính từ contract theo bảng, không còn dùng duplicate toàn dòng làm thành phần điểm. Năm nhóm theo thiết kế được gán trọng số 30/25/20/15/10. Nhóm không áp dụng có căn cứ được loại và các nhóm còn áp dụng được chuẩn hóa trong phép tổng hợp. Bằng chứng còn thiếu ở nhóm đã bật vẫn là chưa có điểm và làm giảm coverage.
 
+**Ranh giới giữa hệ thống ban đầu và thay đổi trên branch này**
+
+| Phần | Hệ thống ban đầu (model 8.0, trước commit phát triển) | Cải tiến được mang vào branch này (Quality hiện ở model 8.7) |
+|---|---|---|
+| Completeness | Tính trên mọi ô của mọi cột; cột tùy chọn cũng nằm trong mẫu số. | Dùng danh sách cột `required`; chưa khai báo cột bắt buộc thì UNKNOWN. |
+| Validity | Gộp các lượt rule có sẵn; không có lượt thì N/A. | Người dùng bật/tắt `check_validity`; bật mà thiếu rule thì UNKNOWN, tắt thì N/A. |
+| Uniqueness | Chủ yếu dùng `key_passed` theo khóa Olist; khóa tùy chọn chưa là phép đo Quality tổng quát. | Dùng khóa Olist hoặc một cột người dùng xác nhận; dòng thiếu/trùng khóa không đạt. |
+| Referential integrity | Dùng quan hệ đã phát hiện; không có quan hệ thì N/A. | `check_refs` điều khiển áp dụng; bật mà không có quan hệ thì UNKNOWN. |
+| Business consistency | Không có check. | Đã có slot trọng số 10%, nhưng hiện luôn N/A vì chưa có rule engine. |
+| Duplicate rows và tổng hợp | Có check “Dòng phân biệt”; các nhãn áp dụng chia đều trọng số. | Duplicate toàn dòng chỉ là chẩn đoán; năm nhóm có trọng số 30/25/20/15/10, chuẩn hóa trên nhóm áp dụng; nhiều bảng chia đều trọng số trong cùng nhóm. |
+
+Các phần dưới đây mô tả riêng input, pipeline, công thức, output và giới hạn của từng thay đổi. “Cải tiến trên branch” không có nghĩa là mọi chiều Quality đã tự động được kiểm chứng: lựa chọn contract và khóa vẫn do người dùng xác nhận, còn Business consistency chưa được triển khai.
+
 ### 4.1. Completeness
 
 **Cách tính trước branch 8.1** Input là `rows`, số cột và `columns[].missing`. Scorer cộng thiếu của mọi cột rồi tính `100 × (rows × số_cột − tổng_ô_thiếu) / (rows × số_cột)`. Output là check “Ô có giá trị”. Cột tùy chọn vẫn nằm trong mẫu số, còn cấu hình `required` chưa được dùng.
