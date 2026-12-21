@@ -3,13 +3,30 @@ import math
 import re
 from collections import Counter
 
-VERSION = "8.0"
+VERSION = "8.2"
 WEIGHTS = {"quality":30,"lineage":10,"provenance":10,"freshness":10,"security":10,
            "access":10,"ownership":5,"documentation":5,"incidents":10}
 LABELS = dict(zip(WEIGHTS, ["Chất lượng","Lineage","Nguồn gốc","Độ mới","Bảo mật",
                             "Tuân thủ truy cập","Chủ sở hữu","Tài liệu","Lịch sử sự cố"]))
 AUTOMATIC = ("quality","documentation","provenance","lineage")
 MANUAL = tuple(key for key in WEIGHTS if key not in AUTOMATIC)
+QUALITY_WEIGHTS = {
+    "Completeness": 0.30,
+    "Validity": 0.25,
+    "Uniqueness": 0.20,
+    "Referential integrity": 0.15,
+    "Business consistency": 0.10,
+}
+LINEAGE_WEIGHTS = {
+    "Manifest gắn với phiên bản và lần profiling": 0.25,
+    "Liên kết đầu vào tới bảng profiled": 0.50,
+    "Bước xử lý có run và phiên bản": 0.25,
+}
+PROVENANCE_WEIGHTS = {
+    "Nguồn được xác minh": 0.30,
+    "Snapshot nguồn có định danh": 0.30,
+    "Nội dung khớp bản tham chiếu": 0.40,
+}
 METADATA_LABELS = {
     "freshness":{"last_updated":"Thời điểm cập nhật của nguồn","date_range":"Khoảng ngày trong dữ liệu"},
     "security":{"uniform_access":"Uniform access trên GCS"},
@@ -146,31 +163,63 @@ def ratio(n,d):
     return 100*n/d if d else None
 
 
-def quality_metrics(t):
+def quality_metrics(t, config=None):
+    config = config or {}
     n=t["rows"]
     columns=t["columns"]
-    total=n*len(columns)
-    missing=sum(column["missing"] for column in columns)
-    duplicates=t["duplicate_rows"]
-    rules=[check("Dòng phân biệt",ratio(n-duplicates,n),
-                 detail=f"{duplicates}/{n} dòng trùng toàn bộ",scope=t["name"]),
-           check("Ô có giá trị",ratio(total-missing,total),
-                 detail=f"{missing}/{total} ô thiếu",scope=t["name"])]
-    v=t["validity"]
-    vg=sum(x["passed"] for x in v); vt=sum(x["total"] for x in v)
-    rules.append(check("Miền giá trị hợp lệ",ratio(vg,vt),
-                       detail=f"{vt-vg}/{vt} vi phạm" if vt else "Chưa có giá trị để kiểm tra",
-                       na=not vt,scope=t["name"]))
-    good=t["key_passed"]
-    rules.append(check("Dòng có khóa Olist đầy đủ và duy nhất",ratio(good,n) if good is not None else None,
-                       detail=f"{n-good}/{n} dòng lỗi" if good is not None else "Chưa có quy tắc khóa Olist",
-                       na=good is None,scope=t["name"]))
+    by_name={column["name"]:column for column in columns}
+    required=config.get("required",[])
+    if required:
+        required_cols=[by_name[name] for name in required if name in by_name]
+        expected=n*len(required_cols)
+        missing=sum(column["missing"] for column in required_cols)
+        completeness=check("Completeness",ratio(expected-missing,expected),
+                           detail=f"{expected-missing}/{expected} ô bắt buộc có giá trị; cột: {', '.join(required)}",
+                           scope=t["name"])
+    else:
+        completeness=check("Completeness",None,detail="Chưa khai báo cột bắt buộc trong contract",
+                           scope=t["name"])
+
+    validity=t["validity"]
+    if config.get("check_validity",False):
+        passed=sum(rule["passed"] for rule in validity)
+        total=sum(rule["total"] for rule in validity)
+        validity_check=check("Validity",ratio(passed,total),
+                             detail=(f"{passed}/{total} lượt kiểm tra hợp lệ" if total else
+                                     "Đã bật kiểm tra nhưng chưa có rule validity khả dụng"),
+                             scope=t["name"])
+    else:
+        validity_check=check("Validity",None,detail="Không bật trong policy của bảng",na=True,scope=t["name"])
+
+    key=config.get("key","")
+    if key=="@olist":
+        key_cols=t.get("key_columns",[])
+        good=t.get("key_passed")
+    elif key:
+        key_cols=[key]
+        good=by_name.get(key,{}).get("singleton")
+    else:
+        key_cols=[]
+        good=None
+    uniqueness=check("Uniqueness",ratio(good,n) if good is not None else None,
+                     detail=(f"{good}/{n} dòng có khóa đầy đủ và xuất hiện đúng một lần ({', '.join(key_cols)})"
+                             if good is not None else "Chưa khai báo khóa được xác nhận"),
+                     na=not key_cols,scope=t["name"])
+
     refs=t["refs"]
-    good_fk=sum(x["passed"] for x in refs); total_fk=sum(x["total"] for x in refs)
-    rules.append(check("Toàn vẹn tham chiếu",ratio(good_fk,total_fk),
-                       detail=f"{total_fk-good_fk}/{total_fk} tham chiếu lỗi" if total_fk else "Chưa có tham chiếu để kiểm tra",
-                       na=not total_fk,scope=t["name"]))
-    return rules
+    if config.get("check_refs",False):
+        passed=sum(ref["passed"] for ref in refs)
+        total=sum(ref["total"] for ref in refs)
+        ref_check=check("Referential integrity",ratio(passed,total),
+                         detail=(f"{passed}/{total} tham chiếu khớp" if total else
+                                 "Đã bật kiểm tra nhưng chưa có quan hệ tham chiếu khả dụng"),
+                         scope=t["name"])
+    else:
+        ref_check=check("Referential integrity",None,detail="Không bật trong policy của bảng",na=True,scope=t["name"])
+
+    consistency=check("Business consistency",None,
+                      detail="Chưa có rule nghiệp vụ được khai báo và xác nhận",na=True,scope=t["name"])
+    return [completeness,validity_check,uniqueness,ref_check,consistency]
 
 
 def summarize(groups, weights=WEIGHTS):
@@ -198,12 +247,18 @@ def equal_label_weights(groups):
     result={}
     for key,rules in groups.items():
         counts=Counter(rule["label"] for rule in rules if not rule["na"])
-        result[key]=[{**rule,"weight":1/counts[rule["label"]]} if not rule["na"] else rule
-                     for rule in rules]
+        result[key]=[
+            ({**rule,"weight":(QUALITY_WEIGHTS[rule["label"]] if key=="quality" else
+                                LINEAGE_WEIGHTS[rule["label"]] if key=="lineage" else
+                                PROVENANCE_WEIGHTS[rule["label"]] if key=="provenance" and
+                                rule["label"] in PROVENANCE_WEIGHTS else 1)/counts[rule["label"]]}
+             if not rule["na"] else rule)
+            for rule in rules
+        ]
     return result
 
 
-def automatic_evaluation(profile, weights=WEIGHTS):
+def automatic_evaluation(profile, weights=WEIGHTS, table_configs=None):
     groups={key:[] for key in AUTOMATIC}
     tables={}
     manifest=profile.get("manifest",[])
@@ -211,6 +266,46 @@ def automatic_evaluation(profile, weights=WEIGHTS):
                 all(item.get("sha256") for item in manifest))
     groups["lineage"]=[check("Manifest gắn với phiên bản và lần profiling",
                              100 if linked else None,detail=f"{len(manifest)} tệp trong manifest")]
+    lineage=profile.get("lineage")
+    if lineage:
+        manifest_names={item.get("name") for item in manifest}
+        links=lineage.get("source_links",[])
+        profile_tables=profile.get("tables",[])
+        manifest_digests={item.get("name"):item.get("sha256") for item in manifest}
+        table_digests={table.get("name"):table.get("sha256") for table in profile_tables}
+        linked_outputs={edge.get("table") for edge in links
+                        if edge.get("input") in manifest_names and
+                        edge.get("input_sha256")==manifest_digests.get(edge.get("input")) and
+                        edge.get("table_sha256")==table_digests.get(edge.get("table"))}
+        table_names=set(table_digests)
+        linked_tables=len(linked_outputs & table_names)
+        groups["lineage"].append(check("Liên kết đầu vào tới bảng profiled",ratio(linked_tables,len(profile_tables)),
+                                      detail=f"{linked_tables}/{len(profile_tables)} bảng có liên kết tới tệp đầu vào trong manifest"))
+        required_steps=("expand","prepare","profile")
+        activities={step.get("name"):step for step in lineage.get("activities",[])}
+        def valid_activity(name):
+            step=activities.get(name,{})
+            return bool(step.get("status")=="completed" and
+                        step.get("run")==profile.get("run") and
+                        step.get("version")==profile.get("version") and
+                        step.get("inputs") and step.get("outputs"))
+        expanded=activities.get("expand",{})
+        prepared=activities.get("prepare",{})
+        profiled=activities.get("profile",{})
+        valid_steps={
+            "expand": valid_activity("expand") and set(expanded.get("inputs",[]))==manifest_names,
+            "prepare": valid_activity("prepare") and set(prepared.get("inputs",[]))==set(expanded.get("outputs",[])),
+            "profile": valid_activity("profile") and set(profiled.get("inputs",[]))==set(prepared.get("outputs",[])) and
+                       set(profiled.get("outputs",[]))==table_names,
+        }
+        complete_steps=sum(valid_steps[name] for name in required_steps)
+        groups["lineage"].append(check("Bước xử lý có run và phiên bản",ratio(complete_steps,len(required_steps)),
+                                      detail=f"{complete_steps}/{len(required_steps)} bước có bằng chứng liên kết đầu vào/đầu ra"))
+    else:
+        groups["lineage"].extend((
+            check("Liên kết đầu vào tới bảng profiled",None,detail="Không có trong profile đã tạo trước model 8.1",na=True,scope="dataset"),
+            check("Bước xử lý có run và phiên bản",None,detail="Không có trong profile đã tạo trước model 8.1",na=True,scope="dataset"),
+        ))
 
     source=profile.get("source_verification",{})
     source_url=source.get("url")
@@ -220,12 +315,45 @@ def automatic_evaluation(profile, weights=WEIGHTS):
     groups["documentation"].append(check("Có tệp tài liệu hoặc mô tả ở nguồn",
                                           100 if documents or source_description else 0,
                                           detail=document_detail or source_description or "Chưa ghi nhận tài liệu hoặc mô tả"))
-    groups["provenance"].append(check("Có URL nguồn được ghi nhận",100 if source_url else 0,
-                                    detail=source_url or "Chưa cung cấp URL nguồn"))
+    provenance_v2=bool(profile.get("provenance_policy"))
+    if provenance_v2:
+        source_state=source.get("state")
+        if source_state in ("compared","metadata_only") and source_url:
+            source_score=100
+            source_detail=f"Nguồn được xác minh qua trạng thái {source_state}: {source_url}"
+        elif source_state=="no_source":
+            source_score=0
+            source_detail="Không khai báo nguồn bên ngoài"
+        else:
+            source_score=None
+            source_detail=f"Nguồn chưa xác minh; trạng thái {source_state or 'không có'}"
+        groups["provenance"].append(check("Nguồn được xác minh",source_score,detail=source_detail))
+
+        source_files={item.get("name"):item for item in source.get("files",[])}
+        has_snapshot=bool(source.get("metadata",{}).get("version"))
+        identified=sum(1 for table in profile.get("tables",[])
+                       if source_files.get(table["name"],{}).get("expected_sha"))
+        if has_snapshot:
+            snapshot_score=100
+            snapshot_detail=f"Có ID phiên bản nguồn {source['metadata']['version']}"
+        elif source_state=="compared":
+            snapshot_score=ratio(identified,len(profile.get("tables",[])))
+            snapshot_detail=f"{identified}/{len(profile.get('tables',[]))} bảng có định danh bản tham chiếu bằng SHA-256"
+        elif source_state=="no_source":
+            snapshot_score=0
+            snapshot_detail="Không có định danh snapshot nguồn"
+        else:
+            snapshot_score=None
+            snapshot_detail="Chưa xác minh được ID phiên bản hoặc checksum tham chiếu"
+        groups["provenance"].append(check("Snapshot nguồn có định danh",snapshot_score,
+                                          detail=snapshot_detail))
+    else:
+        groups["provenance"].append(check("Có URL nguồn được ghi nhận",100 if source_url else 0,
+                                        detail=source_url or "Chưa cung cấp URL nguồn"))
 
     for t in profile["tables"]:
         name=t["name"]
-        q=quality_metrics(t)
+        q=quality_metrics(t,(table_configs or {}).get(name,{}))
         groups["quality"].extend(q)
 
         columns=t["columns"]
@@ -235,11 +363,39 @@ def automatic_evaluation(profile, weights=WEIGHTS):
         groups["documentation"].append(schema)
 
         digest=t.get("source_evidence",{}).get("expected_sha")
-        fingerprint=check("Có SHA-256 của tệp gốc",100 if t.get("sha256") else 0,scope=name)
-        reference=check("Khớp SHA-256 tham chiếu",100*int(t["sha256"]==digest) if digest else None,
-                        detail=digest or "Chưa đối chiếu nguồn",na=not (source_url or digest),scope=name)
-        groups["provenance"].extend((fingerprint,reference))
-        table_groups={"quality":q,"documentation":[schema],"provenance":[fingerprint,reference]}
+        if provenance_v2:
+            evidence=t.get("source_evidence",{})
+            status=evidence.get("status")
+            if source.get("state")=="no_source":
+                content_score=0
+                content_detail="Không có bản tham chiếu nguồn để đối chiếu"
+            elif source.get("state")=="compared":
+                if digest and t.get("sha256")==digest:
+                    content_score=100
+                    content_detail="SHA-256 khớp bản tham chiếu"
+                elif evidence.get("table_comparison")=="equivalent":
+                    content_score=100
+                    content_detail="Checksum khác nhưng nội dung tương đương theo khóa"
+                elif status in ("different","missing_reference"):
+                    content_score=0
+                    content_detail="Nội dung không khớp hoặc không có tệp tương ứng trong bản tham chiếu"
+                else:
+                    content_score=None
+                    content_detail="Chưa có kết luận đối chiếu nội dung"
+            else:
+                content_score=None
+                content_detail="Nguồn tham chiếu chưa tải/đối chiếu được"
+            content=check("Nội dung khớp bản tham chiếu",content_score,
+                          detail=content_detail,scope=name)
+            groups["provenance"].append(content)
+            provenance_table_checks=[content]
+        else:
+            fingerprint=check("Có SHA-256 của tệp gốc",100 if t.get("sha256") else 0,scope=name)
+            reference=check("Khớp SHA-256 tham chiếu",100*int(t["sha256"]==digest) if digest else None,
+                            detail=digest or "Chưa đối chiếu nguồn",na=not (source_url or digest),scope=name)
+            groups["provenance"].extend((fingerprint,reference))
+            provenance_table_checks=[fingerprint,reference]
+        table_groups={"quality":q,"documentation":[schema],"provenance":provenance_table_checks}
         tables[name]=summarize(table_groups,weights)
 
     return summarize(equal_label_weights(groups),weights),tables
@@ -251,7 +407,15 @@ def manual_evaluation(label_ratings, weights):
 
 
 def preview(profile):
-    automatic,_=automatic_evaluation(profile)
+    table_configs={}
+    for table in profile.get("tables",[]):
+        table_configs[table["name"]]={
+            "required":[column["name"] for column in table["columns"]],
+            "key":"@olist" if table.get("key_columns") else "",
+            "check_validity":bool(table.get("validity")),
+            "check_refs":bool(table.get("refs")),
+        }
+    automatic,_=automatic_evaluation(profile,table_configs=table_configs)
     groups={key:dim["rules"] for key,dim in automatic["dimensions"].items()}
     def preset(domain,auto):
         return dict(**domain,automatic_share=sum(domain["weights"][key] for key in AUTOMATIC),
@@ -272,7 +436,7 @@ def evaluate(profile,form):
     weights=domain["weights"]
     automatic_share=sum(weights[key] for key in AUTOMATIC)
     manual_share=100-automatic_share
-    automatic,tables=automatic_evaluation(profile,weights)
+    automatic,tables=automatic_evaluation(profile,weights,f["tables"])
     manual=manual_evaluation(f["label_ratings"],weights)
     blockers=[]
     for t in profile["tables"]:

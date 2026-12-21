@@ -6,6 +6,7 @@ import re
 import tempfile
 import time
 import uuid
+import zipfile
 from pathlib import Path
 
 from formats import EXTENSIONS,prepare
@@ -211,7 +212,39 @@ def execute(store,id,run_id):
                 engine=os.getenv("PROFILE_ENGINE","duckdb")
                 prepared=prepare(files,folder/"tables",sheets,field,native_duckdb=(engine=="duckdb"))
                 data=profile(files,folder,engine=engine,prepared=prepared)
+                input_by_source={}
+                manifest_by_name={item["name"]:item for item in manifest}
+                for input_path in paths:
+                    if input_path.suffix.lower()==".zip":
+                        with zipfile.ZipFile(input_path) as archive:
+                            for member in archive.infolist():
+                                if not member.is_dir():
+                                    input_by_source[Path(member.filename).name]=input_path.name
+                    else:
+                        input_by_source[input_path.name]=input_path.name
+                source_links=[]
+                profiled_by_name={table["name"]:table for table in data["tables"]}
+                for _,source_path,table_name,sheet_name in prepared:
+                    parent=input_by_source.get(source_path.name)
+                    profiled=profiled_by_name[table_name]
+                    source_links.append(dict(table=table_name,source_file=source_path.name,
+                                             input=parent,input_sha256=(manifest_by_name[parent]["sha256"]
+                                                                        if parent in manifest_by_name else None),
+                                             table_sha256=profiled["sha256"],sheet=sheet_name))
+                expanded_names=[path.name for path in files]
+                prepared_names=[item[2] for item in prepared]
+                activities=[]
+                for name,inputs,outputs in (
+                    ("expand",[item["name"] for item in manifest],expanded_names),
+                    ("prepare",expanded_names,prepared_names),
+                    ("profile",prepared_names,[table["name"] for table in data["tables"]]),
+                ):
+                    activities.append(dict(id=f"{run_id}:{name}",name=name,status="completed",
+                                           version=id,run=run_id,inputs=inputs,outputs=outputs))
+                data["lineage"]=dict(scope="workspace_ingest_to_profile",source_links=source_links,
+                                     activities=activities)
                 data["source_verification"]=verify(v.get("source_url",""),prepared,folder/"reference",v.get("comparison_key",""),sheets,field)
+                data["provenance_policy"]=dict(version="provenance-v1",scope="external_source_and_snapshot")
                 evidence={r["name"]:r for r in data["source_verification"]["files"]}
                 for table in data["tables"]:
                     table["source_evidence"]=evidence.get(table["name"],{})

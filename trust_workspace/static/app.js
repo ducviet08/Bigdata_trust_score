@@ -643,9 +643,8 @@ function formView(panel) {
   basics.append(basicsGrid);
   f.append(basics);
 
-  const policies = details("Xác nhận khóa chính để áp dụng điều kiện chặn");
-  policies.append(node("p", "Nếu khóa đã xác nhận có giá trị thiếu hoặc trùng, kết quả được đánh dấu bị chặn. Điểm tự động dùng các quy tắc có sẵn trong metadata."));
-  const policyGrid = node("div", undefined, "form-grid");
+  const policies = details("Contract Quality theo từng bảng");
+  policies.append(node("p", "Chọn cột bắt buộc để tính completeness, khóa để tính uniqueness và bật các phép đo validity/FK có thể áp dụng. Bật phép đo nhưng không có rule khả dụng sẽ để trạng thái chưa đánh giá."));
   for (const t of profile.tables) {
     const cfg = old.tables?.[t.name] || {}, cols = t.columns.map(c => c.name);
     const key = pick([
@@ -653,10 +652,35 @@ function formView(panel) {
       ...(t.key_columns.length ? [["@olist", t.key_columns.join(" + ") + " (gợi ý Olist)"]] : []),
       ...cols.map(col => [col, col])
     ], cfg.key ?? "");
-    configs[t.name] = () => ({ key: key.value });
-    policyGrid.append(label(t.name, key));
+    const required = node("select");
+    required.multiple = true;
+    required.size = Math.min(Math.max(cols.length, 2), 6);
+    for (const col of cols) {
+      const option = node("option", col);
+      option.value = col;
+      option.selected = (cfg.required || []).includes(col);
+      required.append(option);
+    }
+    const validity = node("input");
+    validity.type = "checkbox";
+    validity.checked = cfg.check_validity ?? Boolean(t.validity.length);
+    const refs = node("input");
+    refs.type = "checkbox";
+    refs.checked = cfg.check_refs ?? Boolean(t.refs.length);
+    const box = details(t.name);
+    box.open = true;
+    box.append(label("Khóa chính đã xác nhận", key),
+               label("Cột bắt buộc cho completeness · chọn nhiều cột", required),
+               label("Tính validity từ rule hiện có", validity),
+               label("Tính toàn vẹn tham chiếu từ quan hệ hiện có", refs));
+    configs[t.name] = () => ({
+      key: key.value,
+      required: [...required.selectedOptions].map(option => option.value),
+      check_validity: validity.checked,
+      check_refs: refs.checked
+    });
+    policies.append(box);
   }
-  policies.append(policyGrid);
   f.append(policies);
 
   const ev = card("Điểm người dùng theo metadata"), context = ratingContext(profile);
