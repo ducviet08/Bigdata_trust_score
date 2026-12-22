@@ -99,7 +99,8 @@ class Versions(Handler):
     async def post(self):
         b=self.body()
         v=await self.call(create,self.store,b.get("title"),b.get("files"),b.get("source_url",""),b.get("sheets"),b.get("json_field",""),b.get("comparison_key",""),
-                          domain=b.get("domain"),domain_description=b.get("domain_description",""))
+                          industry_code=b.get("industry_code") or ("" if "industry_code" in b else None),
+                          relative_paths=b.get("relative_paths"),domain=b.get("domain"),domain_description=b.get("domain_description",""))
         self.set_status(201); self.finish(v)
 
 
@@ -210,7 +211,7 @@ class Result(Handler):
         if not key:
             raise tornado.web.HTTPError(404)
         data=await self.call(self.store.read_json,key)
-        if "engine" in data and "manifest" in data:
+        if "engine" in data and "manifest" in data and "industry_code" not in data:
             data.setdefault("storage_backend","gcs" if self.store.cloud else "local")
             data.update(preview(data))
         self.finish(data)

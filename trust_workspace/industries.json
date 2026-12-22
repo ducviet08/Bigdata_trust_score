@@ -1,0 +1,1254 @@
+{
+  "profiles": {
+    "BL": {
+      "N1": [
+        100,
+        95,
+        100,
+        1
+      ],
+      "Q5": [
+        90,
+        95,
+        100,
+        1
+      ],
+      "Q2": [
+        80,
+        90,
+        100,
+        1
+      ],
+      "F3": [
+        60,
+        0,
+        100,
+        0
+      ],
+      "A1": [
+        50,
+        95,
+        100,
+        0
+      ],
+      "Q4": [
+        45,
+        90,
+        100,
+        0
+      ],
+      "Q7": [
+        40,
+        95,
+        100,
+        0
+      ],
+      "P1": [
+        35,
+        75,
+        100,
+        0
+      ],
+      "L2": [
+        30,
+        70,
+        100,
+        0
+      ],
+      "D1": [
+        25,
+        70,
+        100,
+        0
+      ],
+      "O1": [
+        20,
+        0,
+        100,
+        0
+      ]
+    },
+    "TC": {
+      "N2": [
+        100,
+        99,
+        100,
+        1
+      ],
+      "A1": [
+        90,
+        95,
+        100,
+        1
+      ],
+      "P1": [
+        85,
+        75,
+        100,
+        1
+      ],
+      "Q2": [
+        80,
+        90,
+        100,
+        1
+      ],
+      "L3": [
+        65,
+        80,
+        100,
+        0
+      ],
+      "Q7": [
+        60,
+        95,
+        100,
+        0
+      ],
+      "L4": [
+        55,
+        80,
+        100,
+        0
+      ],
+      "S2": [
+        55,
+        80,
+        100,
+        0
+      ],
+      "Q4": [
+        50,
+        90,
+        100,
+        0
+      ],
+      "X4": [
+        50,
+        0,
+        100,
+        0
+      ],
+      "F2": [
+        45,
+        80,
+        100,
+        0
+      ],
+      "S3": [
+        45,
+        80,
+        100,
+        0
+      ],
+      "I1": [
+        40,
+        60,
+        100,
+        0
+      ],
+      "S1": [
+        35,
+        80,
+        100,
+        0
+      ],
+      "A2": [
+        30,
+        80,
+        100,
+        0
+      ],
+      "O1": [
+        25,
+        0,
+        100,
+        0
+      ]
+    },
+    "SX": {
+      "N3": [
+        100,
+        90,
+        100,
+        1
+      ],
+      "Q8": [
+        95,
+        90,
+        100,
+        0
+      ],
+      "N4": [
+        90,
+        80,
+        100,
+        1
+      ],
+      "F3": [
+        85,
+        0,
+        100,
+        1
+      ],
+      "Q2": [
+        55,
+        90,
+        100,
+        0
+      ],
+      "P1": [
+        50,
+        75,
+        100,
+        0
+      ],
+      "S3": [
+        45,
+        80,
+        100,
+        0
+      ],
+      "Q4": [
+        40,
+        90,
+        100,
+        0
+      ],
+      "L2": [
+        35,
+        70,
+        100,
+        0
+      ],
+      "I1": [
+        30,
+        60,
+        100,
+        0
+      ],
+      "D1": [
+        25,
+        70,
+        100,
+        0
+      ],
+      "O1": [
+        20,
+        0,
+        100,
+        0
+      ]
+    },
+    "VC": {
+      "N5": [
+        100,
+        85,
+        100,
+        1
+      ],
+      "F3": [
+        90,
+        0,
+        100,
+        0
+      ],
+      "Q3": [
+        85,
+        85,
+        100,
+        1
+      ],
+      "L1": [
+        60,
+        80,
+        100,
+        0
+      ],
+      "Q5": [
+        55,
+        95,
+        100,
+        0
+      ],
+      "A1": [
+        50,
+        95,
+        100,
+        0
+      ],
+      "P2": [
+        45,
+        80,
+        100,
+        0
+      ],
+      "Q4": [
+        40,
+        90,
+        100,
+        0
+      ],
+      "Q7": [
+        35,
+        95,
+        100,
+        0
+      ],
+      "D5": [
+        25,
+        0,
+        100,
+        0
+      ],
+      "O1": [
+        20,
+        0,
+        100,
+        0
+      ]
+    },
+    "YT": {
+      "N6": [
+        100,
+        99,
+        100,
+        1
+      ],
+      "A1": [
+        95,
+        95,
+        100,
+        1
+      ],
+      "L1": [
+        90,
+        80,
+        100,
+        0
+      ],
+      "Q9": [
+        85,
+        90,
+        100,
+        0
+      ],
+      "Q2": [
+        80,
+        90,
+        100,
+        1
+      ],
+      "P1": [
+        75,
+        75,
+        100,
+        0
+      ],
+      "S2": [
+        65,
+        80,
+        100,
+        0
+      ],
+      "S3": [
+        60,
+        80,
+        100,
+        0
+      ],
+      "X4": [
+        55,
+        0,
+        100,
+        0
+      ],
+      "L4": [
+        50,
+        80,
+        100,
+        0
+      ],
+      "Q4": [
+        45,
+        90,
+        100,
+        0
+      ],
+      "S1": [
+        45,
+        80,
+        100,
+        0
+      ],
+      "A2": [
+        40,
+        80,
+        100,
+        0
+      ],
+      "D1": [
+        35,
+        70,
+        100,
+        0
+      ],
+      "O1": [
+        30,
+        0,
+        100,
+        0
+      ]
+    },
+    "GD": {
+      "N7": [
+        100,
+        95,
+        100,
+        1
+      ],
+      "Q3": [
+        95,
+        85,
+        100,
+        1
+      ],
+      "A1": [
+        90,
+        95,
+        100,
+        1
+      ],
+      "L3": [
+        85,
+        80,
+        100,
+        0
+      ],
+      "Q2": [
+        80,
+        90,
+        100,
+        0
+      ],
+      "Q5": [
+        75,
+        95,
+        100,
+        0
+      ],
+      "Q4": [
+        55,
+        90,
+        100,
+        0
+      ],
+      "P1": [
+        50,
+        75,
+        100,
+        0
+      ],
+      "D5": [
+        45,
+        0,
+        100,
+        0
+      ],
+      "S1": [
+        40,
+        80,
+        100,
+        0
+      ],
+      "F2": [
+        35,
+        80,
+        100,
+        0
+      ],
+      "O1": [
+        25,
+        0,
+        100,
+        0
+      ]
+    }
+  },
+  "version": "2.3",
+  "rules": {
+    "Q1": {
+      "name": "Đủ cấu trúc",
+      "mode": "A",
+      "roles": [
+        "schema",
+        "mapping"
+      ],
+      "setup": "Cột bắt buộc, tên thay thế",
+      "check": "So tiêu đề từng bảng. Thiếu cột chắc chắn thì báo SCHEMA_MISSING.",
+      "enabled": [],
+      "required": []
+    },
+    "Q2": {
+      "name": "Đủ giá trị",
+      "mode": "A",
+      "roles": [
+        "records"
+      ],
+      "setup": "Trường bắt buộc, mã rỗng và ngoại lệ",
+      "check": "Đếm từng ô thuộc phạm vi. Ô trống là lỗi đã thấy.",
+      "enabled": [
+        "BL",
+        "TC",
+        "SX",
+        "YT",
+        "GD"
+      ],
+      "required": [
+        "BL",
+        "TC",
+        "YT"
+      ]
+    },
+    "Q3": {
+      "name": "Đủ đối tượng",
+      "mode": "B",
+      "roles": [
+        "records",
+        "expected_list"
+      ],
+      "setup": "Khóa, kỳ và điều kiện thuộc danh sách",
+      "check": "Đối chiếu danh sách kỳ vọng độc lập. Thiếu danh sách thì chưa rõ mẫu số.",
+      "enabled": [
+        "VC",
+        "GD"
+      ],
+      "required": [
+        "VC",
+        "GD"
+      ]
+    },
+    "Q4": {
+      "name": "Hợp lệ",
+      "mode": "A",
+      "roles": [
+        "records"
+      ],
+      "setup": "Kiểu, miền, bảng mã cố định",
+      "check": "Thử từng ô có mặt. Nếu cần danh mục động, phải nạp đúng phiên bản.",
+      "enabled": [
+        "BL",
+        "TC",
+        "SX",
+        "VC",
+        "YT",
+        "GD"
+      ],
+      "required": []
+    },
+    "Q5": {
+      "name": "Duy nhất",
+      "mode": "A",
+      "roles": [
+        "records"
+      ],
+      "setup": "Khóa đơn hoặc ghép, mức chi tiết dòng",
+      "check": "Tìm trùng trên toàn bảng logic, kể cả giữa các tệp.",
+      "enabled": [
+        "BL",
+        "VC",
+        "GD"
+      ],
+      "required": [
+        "BL"
+      ]
+    },
+    "Q6": {
+      "name": "Nhất quán",
+      "mode": "A",
+      "roles": [
+        "records"
+      ],
+      "setup": "Biểu thức so sánh và điều kiện áp dụng",
+      "check": "So các trường cùng dòng. Không lặp lại N1 cho cùng công thức.",
+      "enabled": [],
+      "required": []
+    },
+    "Q7": {
+      "name": "Toàn vẹn tham chiếu",
+      "mode": "B",
+      "roles": [
+        "child",
+        "parent"
+      ],
+      "setup": "Khóa nối, phạm vi và kỳ đồng bộ",
+      "check": "Tìm khóa con trong bảng cha. Chỉ kết luận thiếu khi bảng cha đủ.",
+      "enabled": [
+        "BL",
+        "TC",
+        "VC"
+      ],
+      "required": []
+    },
+    "Q8": {
+      "name": "Chính xác thực tế",
+      "mode": "B",
+      "roles": [
+        "measurements",
+        "reference"
+      ],
+      "setup": "Khóa mẫu, đơn vị và dung sai",
+      "check": "Đối chiếu mẫu chuẩn độc lập. Không dùng chính số đo làm chuẩn.",
+      "enabled": [
+        "SX"
+      ],
+      "required": []
+    },
+    "Q9": {
+      "name": "Đồng nhất biểu diễn",
+      "mode": "A",
+      "roles": [
+        "records"
+      ],
+      "setup": "Quy ước mã và đơn vị gốc",
+      "check": "So chuỗi gốc với chuẩn trước khi chuyển đổi.",
+      "enabled": [
+        "YT"
+      ],
+      "required": []
+    },
+    "Q10": {
+      "name": "Lượng dữ liệu phù hợp",
+      "mode": "A",
+      "roles": [
+        "records"
+      ],
+      "setup": "Số dòng mục tiêu và phạm vi đếm",
+      "check": "Đếm dòng trong lô hoàn tất. Lô tải dở chưa phải lô rỗng.",
+      "enabled": [],
+      "required": []
+    },
+    "F1": {
+      "name": "Độ mới theo tuổi",
+      "mode": "A",
+      "roles": [
+        "records"
+      ],
+      "setup": "Trường thời gian nghiệp vụ, V và s",
+      "check": "Tính tuổi tại mốc chấm cố định. Không dùng ngày sửa tệp.",
+      "enabled": [],
+      "required": []
+    },
+    "F2": {
+      "name": "Cập nhật đúng hạn",
+      "mode": "C",
+      "roles": [
+        "schedule",
+        "runs"
+      ],
+      "setup": "Lịch đến hạn, múi giờ",
+      "check": "Lấy lịch và nhật ký chạy đủ kỳ. Thiếu nhật ký khác với bỏ lỡ kỳ.",
+      "enabled": [
+        "TC",
+        "GD"
+      ],
+      "required": []
+    },
+    "F3": {
+      "name": "Độ mới theo SLA",
+      "mode": "C",
+      "roles": [
+        "watermark",
+        "runs"
+      ],
+      "setup": "Hai mốc SLA và đơn vị thời gian",
+      "check": "Lấy mốc dữ liệu đầy đủ từ lần chạy thành công đã xác thực.",
+      "enabled": [
+        "BL",
+        "SX",
+        "VC"
+      ],
+      "required": [
+        "SX"
+      ]
+    },
+    "F4": {
+      "name": "Khả năng tiếp cận",
+      "mode": "C",
+      "roles": [
+        "requests"
+      ],
+      "setup": "Thời hạn hữu ích và số mũ",
+      "check": "Đọc giờ yêu cầu và nhận kết quả từ nhật ký truy cập.",
+      "enabled": [],
+      "required": []
+    },
+    "L1": {
+      "name": "Truy ngược đầu ra",
+      "mode": "C",
+      "roles": [
+        "output",
+        "lineage_rows"
+      ],
+      "setup": "Khóa đầu ra và quy tắc nối",
+      "check": "Đối chiếu liên kết dòng với nguồn, phiên bản và dòng gốc.",
+      "enabled": [
+        "VC",
+        "YT"
+      ],
+      "required": []
+    },
+    "L2": {
+      "name": "Vết biến đổi",
+      "mode": "C",
+      "roles": [
+        "plan",
+        "step_logs"
+      ],
+      "setup": "Kế hoạch các bước bắt buộc",
+      "check": "Đọc nhật ký từng bước của đúng lần chạy và đối chiếu kế hoạch.",
+      "enabled": [
+        "BL",
+        "SX"
+      ],
+      "required": []
+    },
+    "L3": {
+      "name": "Truy vết trường",
+      "mode": "C",
+      "roles": [
+        "derived_fields",
+        "lineage_fields"
+      ],
+      "setup": "Danh sách trường dẫn xuất",
+      "check": "Lấy cột nguồn, biểu thức và phiên bản phép nối thực tế.",
+      "enabled": [
+        "TC",
+        "GD"
+      ],
+      "required": []
+    },
+    "L4": {
+      "name": "Toàn vẹn lịch sử",
+      "mode": "C",
+      "roles": [
+        "history",
+        "independent_history"
+      ],
+      "setup": "Phạm vi lịch sử cần kiểm tra",
+      "check": "So chuỗi phiên bản với sổ lưu độc lập.",
+      "enabled": [
+        "TC",
+        "YT"
+      ],
+      "required": []
+    },
+    "P1": {
+      "name": "Xác thực nguồn",
+      "mode": "C",
+      "roles": [
+        "manifest",
+        "registry"
+      ],
+      "setup": "Nguồn và tác nhân xuất được duyệt",
+      "check": "So bản kê lô với sổ nguồn tin cậy. Tên tệp không xác thực nguồn.",
+      "enabled": [
+        "BL",
+        "TC",
+        "SX",
+        "YT",
+        "GD"
+      ],
+      "required": [
+        "TC"
+      ]
+    },
+    "P2": {
+      "name": "Phương pháp thu thập",
+      "mode": "C",
+      "roles": [
+        "collection_logs",
+        "procedure"
+      ],
+      "setup": "Quy trình và bên được phép thu thập",
+      "check": "Đối chiếu từng lần thu thập với quy trình hiệu lực.",
+      "enabled": [
+        "VC"
+      ],
+      "required": []
+    },
+    "P3": {
+      "name": "Uy tín lịch sử",
+      "mode": "C",
+      "roles": [
+        "assessments"
+      ],
+      "setup": "Cửa sổ thẩm định 12 tháng",
+      "check": "Lấy kết luận thẩm định đã lưu. Không có lần đánh giá thì chưa rõ.",
+      "enabled": [],
+      "required": []
+    },
+    "P4": {
+      "name": "Mức đáng tin theo bằng chứng",
+      "mode": "D",
+      "roles": [
+        "source_score",
+        "benchmark_score",
+        "expert_rating"
+      ],
+      "setup": "Thang điểm và người thẩm định",
+      "check": "Cần nhận định chuyên gia còn hiệu lực cùng hai điểm đối chứng.",
+      "enabled": [],
+      "required": []
+    },
+    "S1": {
+      "name": "Phân loại dữ liệu",
+      "mode": "C",
+      "roles": [
+        "labels",
+        "label_reference"
+      ],
+      "setup": "Danh mục nhãn chuẩn",
+      "check": "Đối chiếu nhãn hiện hành với nhãn chuẩn đã duyệt theo cột.",
+      "enabled": [
+        "TC",
+        "YT",
+        "GD"
+      ],
+      "required": []
+    },
+    "S2": {
+      "name": "Bảo vệ khi lưu",
+      "mode": "C",
+      "roles": [
+        "storage_inventory",
+        "storage_checks"
+      ],
+      "setup": "Yêu cầu bảo vệ từng loại nơi lưu",
+      "check": "Kiểm tra cấu hình thực tế của từng vị trí và bản sao.",
+      "enabled": [
+        "TC",
+        "YT"
+      ],
+      "required": []
+    },
+    "S3": {
+      "name": "Bảo vệ khi truyền",
+      "mode": "C",
+      "roles": [
+        "channels",
+        "transport_checks"
+      ],
+      "setup": "Kiểm soát theo loại kênh",
+      "check": "Đối chiếu danh sách kênh với kết quả kiểm tra truyền dữ liệu.",
+      "enabled": [
+        "TC",
+        "SX",
+        "YT"
+      ],
+      "required": []
+    },
+    "A1": {
+      "name": "Quyền phù hợp",
+      "mode": "C",
+      "roles": [
+        "grants",
+        "policy",
+        "memberships"
+      ],
+      "setup": "Vai trò, quyền và phạm vi cho phép",
+      "check": "Mở rộng quyền nhóm rồi so quyền thực tế với chính sách.",
+      "enabled": [
+        "BL",
+        "TC",
+        "VC",
+        "YT",
+        "GD"
+      ],
+      "required": [
+        "TC",
+        "YT",
+        "GD"
+      ]
+    },
+    "A2": {
+      "name": "Rà soát quyền",
+      "mode": "C",
+      "roles": [
+        "review_due",
+        "approvals"
+      ],
+      "setup": "Chu kỳ rà soát quyền",
+      "check": "Ghép quyền đến hạn với phiếu phê duyệt đúng phạm vi.",
+      "enabled": [
+        "TC",
+        "YT"
+      ],
+      "required": []
+    },
+    "O1": {
+      "name": "Người chịu trách nhiệm",
+      "mode": "C",
+      "roles": [
+        "assignments",
+        "approvals"
+      ],
+      "setup": "Vai trò và hạn rà soát",
+      "check": "Đọc phân công, hiệu lực và phiếu xác nhận của tài sản.",
+      "enabled": [
+        "BL",
+        "TC",
+        "SX",
+        "VC",
+        "YT",
+        "GD"
+      ],
+      "required": []
+    },
+    "O2": {
+      "name": "Phản hồi vấn đề",
+      "mode": "C",
+      "roles": [
+        "tickets"
+      ],
+      "setup": "Hạn phản hồi và lịch làm việc",
+      "check": "So lần phản hồi đầu với mốc tiếp nhận của phiếu đến hạn.",
+      "enabled": [],
+      "required": []
+    },
+    "I1": {
+      "name": "Lịch sử sự cố",
+      "mode": "C",
+      "roles": [
+        "incidents"
+      ],
+      "setup": "Cửa sổ quan sát và mức nghiêm trọng",
+      "check": "Đọc sổ sự cố đầy đủ. Không nhận sổ thì chưa xác minh.",
+      "enabled": [
+        "TC",
+        "SX"
+      ],
+      "required": []
+    },
+    "I2": {
+      "name": "Sự cố tái diễn",
+      "mode": "C",
+      "roles": [
+        "incidents",
+        "causes"
+      ],
+      "setup": "Quy tắc cùng nguyên nhân, kỳ 30 ngày",
+      "check": "Chỉ xét sự cố đã đóng đủ thời gian theo dõi.",
+      "enabled": [],
+      "required": []
+    },
+    "D1": {
+      "name": "Diễn giải trường",
+      "mode": "C",
+      "roles": [
+        "schema",
+        "dictionary"
+      ],
+      "setup": "Các mục phải mô tả theo loại cột",
+      "check": "Đối chiếu từ điển với từng cột thực tế. Không tự viết rồi tự chấm.",
+      "enabled": [
+        "BL",
+        "SX",
+        "YT"
+      ],
+      "required": []
+    },
+    "D2": {
+      "name": "Dễ hiểu",
+      "mode": "D",
+      "roles": [
+        "quiz_responses",
+        "answer_key"
+      ],
+      "setup": "Bộ câu hỏi, đáp án và nhóm người dùng",
+      "check": "Cần kết quả người dùng đọc hiểu tài liệu đúng phiên bản.",
+      "enabled": [],
+      "required": []
+    },
+    "D3": {
+      "name": "Biểu diễn cô đọng",
+      "mode": "D",
+      "roles": [
+        "schema",
+        "field_review"
+      ],
+      "setup": "Mục đích và yêu cầu lưu giữ",
+      "check": "Chủ nghiệp vụ đánh dấu trường cần giữ, kể cả trường kiểm toán.",
+      "enabled": [],
+      "required": []
+    },
+    "D4": {
+      "name": "Dễ thao tác",
+      "mode": "C",
+      "roles": [
+        "task_runs"
+      ],
+      "setup": "Kịch bản, môi trường và hạn từng tác vụ",
+      "check": "Đọc kết quả chạy thử lọc, nối và tổng hợp hoặc chạy bộ thử đã duyệt.",
+      "enabled": [],
+      "required": []
+    },
+    "D5": {
+      "name": "Tài liệu vận hành",
+      "mode": "C",
+      "roles": [
+        "operating_docs"
+      ],
+      "setup": "Bốn mục tài liệu vận hành",
+      "check": "Kiểm tra hồ sơ đúng phiên bản theo danh sách ở mục 06.",
+      "enabled": [
+        "VC",
+        "GD"
+      ],
+      "required": []
+    },
+    "X1": {
+      "name": "Liên quan mục tiêu",
+      "mode": "A",
+      "roles": [
+        "schema",
+        "records"
+      ],
+      "setup": "Yêu cầu đã chuyển thành phép kiểm tra",
+      "check": "Kiểm tra dữ liệu cho từng câu hỏi. Yêu cầu dạng văn bản cần xác nhận trước.",
+      "enabled": [],
+      "required": []
+    },
+    "X2": {
+      "name": "Khách quan",
+      "mode": "B",
+      "roles": [
+        "records",
+        "baseline_distribution"
+      ],
+      "setup": "Nhóm so sánh, phép đo và ngưỡng",
+      "check": "Đối chiếu phân bố chuẩn độc lập cùng phạm vi.",
+      "enabled": [],
+      "required": []
+    },
+    "X3": {
+      "name": "Giá trị gia tăng",
+      "mode": "C",
+      "roles": [
+        "kpi_before",
+        "kpi_after"
+      ],
+      "setup": "Chiều cải thiện, mục tiêu và kỳ đo",
+      "check": "Đọc số đo trước và sau cùng phương pháp, có mốc đối chứng.",
+      "enabled": [],
+      "required": []
+    },
+    "X4": {
+      "name": "Tuân thủ chính sách",
+      "mode": "C",
+      "roles": [
+        "compliance_docs"
+      ],
+      "setup": "Các nghĩa vụ nội bộ áp dụng",
+      "check": "Kiểm tra mục đích, thời hạn lưu, căn cứ và biên bản.",
+      "enabled": [
+        "TC",
+        "YT"
+      ],
+      "required": []
+    },
+    "N1": {
+      "name": "Khớp tiền đơn hàng",
+      "mode": "A",
+      "roles": [
+        "sale_lines"
+      ],
+      "setup": "Công thức tiền, chiết khấu, dung sai",
+      "check": "Tính lại theo dòng và so với số tiền do nguồn ghi độc lập.",
+      "enabled": [
+        "BL"
+      ],
+      "required": [
+        "BL"
+      ]
+    },
+    "N2": {
+      "name": "Đối soát hai sổ",
+      "mode": "B",
+      "roles": [
+        "ledger_a",
+        "ledger_b"
+      ],
+      "setup": "Khóa ghép, mốc chốt, ngoại lệ",
+      "check": "Đối soát hợp khóa hai sổ đầy đủ. Thiếu cả sổ thì chưa rõ.",
+      "enabled": [
+        "TC"
+      ],
+      "required": [
+        "TC"
+      ]
+    },
+    "N3": {
+      "name": "Tính liên tục cảm biến",
+      "mode": "B",
+      "roles": [
+        "readings",
+        "device_schedule"
+      ],
+      "setup": "Tần suất, múi giờ, ngoại lệ bảo trì",
+      "check": "Tạo lưới thiết bị theo phút từ lịch. Kiểm tra mức đầy đủ của lô.",
+      "enabled": [
+        "SX"
+      ],
+      "required": [
+        "SX"
+      ]
+    },
+    "N4": {
+      "name": "Hiệu chuẩn thiết bị",
+      "mode": "C",
+      "roles": [
+        "readings",
+        "calibration_registry"
+      ],
+      "setup": "Thiết bị cần hiệu chuẩn và kỳ hiệu lực",
+      "check": "Đối chiếu từng thiết bị với sổ chứng nhận còn hiệu lực.",
+      "enabled": [
+        "SX"
+      ],
+      "required": [
+        "SX"
+      ]
+    },
+    "N5": {
+      "name": "Chuỗi vận chuyển",
+      "mode": "B",
+      "roles": [
+        "events",
+        "shipments_due"
+      ],
+      "setup": "Mốc giao, hoàn và thứ tự sự kiện",
+      "check": "Ghép danh sách đến hạn với sự kiện. Kiểm tra chứng từ chặn riêng.",
+      "enabled": [
+        "VC"
+      ],
+      "required": [
+        "VC"
+      ]
+    },
+    "N6": {
+      "name": "Khớp hồ sơ xét nghiệm",
+      "mode": "B",
+      "roles": [
+        "results",
+        "samples",
+        "orders"
+      ],
+      "setup": "Khóa mẫu, chỉ định, hồ sơ và chỉ số",
+      "check": "Ghép kết quả với sổ mẫu và chỉ định đúng phiên bản.",
+      "enabled": [
+        "YT"
+      ],
+      "required": [
+        "YT"
+      ]
+    },
+    "N7": {
+      "name": "Khớp điểm học phần",
+      "mode": "A",
+      "roles": [
+        "grades"
+      ],
+      "setup": "Đề cương, hệ số, làm tròn, ngưỡng đạt",
+      "check": "Tính lại điểm từ bảng đủ thành phần. Kiểm tra phê duyệt sửa điểm riêng.",
+      "enabled": [
+        "GD"
+      ],
+      "required": [
+        "GD"
+      ]
+    }
+  },
+  "table_signatures": {
+    "BL": {
+      "roles": [
+        "sale_lines"
+      ],
+      "anchors": [
+        "order_id",
+        "line_id",
+        "qty",
+        "price"
+      ],
+      "note": "Dòng bán hàng. Danh mục sản phẩm dùng product_id làm khóa."
+    },
+    "TC": {
+      "roles": [
+        "ledger_a",
+        "ledger_b"
+      ],
+      "anchors": [
+        "org_id",
+        "txn_id",
+        "amount",
+        "posted_at"
+      ],
+      "note": "Hai sổ cùng cấu trúc. Phân biệt bằng mã nguồn đã duyệt."
+    },
+    "SX": {
+      "roles": [
+        "readings"
+      ],
+      "anchors": [
+        "device_id",
+        "event_time",
+        "value",
+        "unit"
+      ],
+      "note": "Phép đo theo thiết bị và thời điểm."
+    },
+    "VC": {
+      "roles": [
+        "events"
+      ],
+      "anchors": [
+        "shipment_id",
+        "event_id",
+        "event_type"
+      ],
+      "note": "Một lần quét vận đơn."
+    },
+    "YT": {
+      "roles": [
+        "results"
+      ],
+      "anchors": [
+        "sample_id",
+        "test_code",
+        "result"
+      ],
+      "note": "Kết quả chỉ số trên mẫu."
+    },
+    "GD": {
+      "roles": [
+        "grades"
+      ],
+      "anchors": [
+        "student_id",
+        "class_id",
+        "attempt",
+        "exam"
+      ],
+      "note": "Điểm theo sinh viên, lớp và lần học."
+    }
+  },
+  "example_BL_aliases": {
+    "Đơn": "order_id",
+    "Dòng": "line_id",
+    "SKU": "product_id",
+    "SL": "qty",
+    "Đơn giá": "price",
+    "Thành tiền": "total",
+    "currency": "currency"
+  }
+}

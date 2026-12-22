@@ -268,7 +268,7 @@ async function openVersion(id, tab) {
     $("actions").append(act("Chạy lại profiling", () => run("profile")));
   }
   if (["failed", "ready", "uploading"].includes(v.state)) {
-    $("actions").append(act("Sửa dữ liệu đầu vào", () => openEditInput(v)));
+    if (!v.industry_code) $("actions").append(act("Sửa dữ liệu đầu vào", () => openEditInput(v)));
     $("actions").append(act("Xóa phiên bản", () => removeVersion(v), "btn-danger"));
   }
 
@@ -303,7 +303,8 @@ function draw() {
             act("Xem", async () => {
               const d = await api(path(v.id) + "/results/" + h.id);
               panel.replaceChildren(node("h2", "Kết quả · " + when(h.at)));
-              if (h.kind === "score") renderScores(panel, d);
+              if (d.industry_code) industryReport(panel, d, false);
+              else if (h.kind === "score") renderScores(panel, d);
               else renderProfile(panel, d);
             }),
             act("Xóa", async () => {
@@ -347,6 +348,13 @@ function draw() {
     return;
   }
 
+  if (profile.industry_code) {
+    if (["queued", "running"].includes(v.state)) {
+      panel.append(node("p", "Đang chấm lại…"));
+      return;
+    }
+    return industryReport(panel, profile, true);
+  }
   if (view === "metadata") {
     renderProfile(panel, profile);
     return;
@@ -966,6 +974,17 @@ $("intake").onsubmit = async e => {
       json_field: $("jsonField").value.trim(),
       comparison_key: $("comparisonKey").value.trim()
     };
+    if (/^[A-Z]{2}$/.test(payload.domain)) {
+      if (editingVersionId) throw Error("Hãy tạo phiên bản mới cho DTS 2.3.");
+      payload.industry_code = payload.domain;
+      delete payload.domain;
+      payload.relative_paths = files.map(f => f.webkitRelativePath || f.name);
+      if (new Set(files.map(f => f.name.toLowerCase())).size < files.length) {
+        files.forEach((f,i) => {
+          files[i] = new File([f], (i+1) + "_" + f.name, {type:f.type});
+        });
+      }
+    }
     if (editingVersionId) {
       const domainChanged = v.domain !== payload.domain || (v.domain_description || "") !== payload.domain_description;
       const otherInputsMatch = ["title", "source_url", "sheets", "json_field", "comparison_key"]
@@ -1051,3 +1070,89 @@ document.querySelectorAll("[data-view]").forEach(b => {
 });
 
 list().catch(showError);
+$("folderFiles").onchange = () => {
+  $("files").files = $("folderFiles").files;
+  $("files").dispatchEvent(new Event("change"));
+};
+
+function industryReport(panel, report, current) {
+  const heading = card("DTS " + report.profile_version + " · " + report.industry_code);
+  heading.append(node("h2", report.final_status),
+    node("p", "Điểm quan sát " + fmt(report.observed_dts) + " · Bao phủ " + fmt(report.coverage) + "%"),
+    node("strong", report.published_score == null ? "Chưa công bố điểm" : "Điểm công bố " + fmt(report.published_score)));
+  for (const message of [...report.critical, ...report.pending, ...report.review, ...report.errors, ...report.warnings || []]) {
+    heading.append(node("p", message, "warn"));
+  }
+  heading.append(node("p",""), act("Tải báo cáo JSON", () => {
+    const link = node("a");
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], {type:"application/json"}));
+    link.download = report.industry_code + "-" + report.run + ".json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+  }));
+  panel.append(heading);
+  const metrics = card("Kết quả theo tiêu chí");
+  const items = Object.values(report.criteria);
+  metrics.append(gridTable(["Mã", "Tiêu chí", "S", "Điểm gốc", "Chuẩn hóa", "Bao phủ", "Đóng góp"],
+    items.map(x => [x.code + (x.required ? "*" : ""), x.name, x.swing, fmt(x.raw_score), fmt(x.value),
+      fmt(100*x.coverage_ratio) + "%", fmt(x.contribution)])));
+  metrics.append(node("small", "* Cần xác minh đủ. Các tiêu chí chưa có bằng chứng vẫn tính vào mẫu số độ bao phủ."));
+  for (const request of report.requests || []) {
+    metrics.append(node("p", request.affected_rules.join(", ") + " · " + request.action));
+  }
+  const findings = items.flatMap(x => x.findings);
+  if (findings.length) metrics.append(node("h3","Mẫu vi phạm"), gridTable(["Mã","Bảng","Dòng","Cột","Lý do","Kỳ vọng"],
+    findings.map(x => [x.rule_id,...x.row_ref,x.field,x.reason,x.expected])));
+  if (findings.length) metrics.append(act("Tải mẫu lỗi CSV", () => {
+    const csvCell = value => {
+      let text = String(value ?? "");
+      if (/^[=+@\s-]/.test(text)) text = "'" + text;
+      return '"' + text.replaceAll('"', '""') + '"';
+    };
+    const lines = findings.map(x => [x.rule_id,...x.row_ref,x.field,x.reason,x.expected].map(csvCell).join(","));
+    const link = node("a");
+    link.href = URL.createObjectURL(new Blob(["\uFEFFMã,Bảng,Dòng,Cột,Lý do,Kỳ vọng\r\n" + lines.join("\r\n")], {type:"text/csv"}));
+    link.download = "findings-" + report.run + ".csv";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+  }));
+  panel.append(metrics);
+  const settings = card("Nhận diện bảng và kiểm tra cấu trúc Q1");
+  const mapping = Object.create(null);
+  for (const t of report.tables) {
+    const box = details(t.name + " · " + t.role + " · " + t.status);
+    box.open = t.status !== "MATCHED";
+    box.append(node("p", fmt(t.rows) + " dòng · " + Object.entries(t.mapping).map(([k,v]) => v+" → "+k).join(", ")));
+    if (t.missing.length) box.append(node("p","Chưa ghép được " + t.missing.join(", ")));
+    if (current && view === "evidence" && report.industry_code === "BL") {
+      const role = pick([["unknown","Chờ xác nhận"],["sale_lines","Dòng bán"],["products","Danh mục"],["outside","Ngoài phạm vi"]],t.role);
+      box.append(label("Vai trò",role));
+      const fields = {};
+      for (const key of ["order_id","line_id","product_id","qty","price","total","currency"]) {
+        fields[key] = pick([["","Tự nhận diện"],...t.columns.map(c => [c,c])], t.mapping[key] || "");
+        box.append(label(key,fields[key]));
+      }
+      mapping[t.name] = () => ({role:role.value,...Object.fromEntries(Object.entries(fields)
+        .filter(([,el]) => el.value).map(([key,el]) => [key,el.value]))});
+    }
+    settings.append(box);
+  }
+  panel.append(settings);
+  if (current) {
+    settings.hidden = view === "overview";
+    metrics.hidden = view === "metadata";
+  }
+  if (!current || report.industry_code !== "BL" || view === "metadata") return;
+  const evidence = node("textarea");
+  evidence.rows = 12;
+  evidence.value = JSON.stringify(report.options.evidence || {},null,2);
+  const example = details("Mẫu bằng chứng theo đối tượng");
+  example.append(node("pre",JSON.stringify({O1:{snapshot_id:v.id,issuer:"Đơn vị xác nhận",ref:"Mã hồ sơ",
+    valid_from:"2026-01-01T00:00:00Z",valid_to:"2027-01-01T00:00:00Z",collected_at:"2026-01-02T00:00:00Z",
+    results:{owner:"PASS",manager:"PASS",confirmation:"PASS",review:"FAIL"}}},null,2)));
+  settings.append(node("p","A1, L2, P1 cần danh sách expected và kết quả results theo mã đối tượng. D1 dùng bảy trường chuẩn. F3 cần complete_through có múi giờ."),
+    example,label("Bằng chứng JSON",evidence),act("Xác nhận và chấm lại",async () => {
+      const choices = Object.fromEntries(Object.entries(mapping).map(([name,read]) => [name,read()]));
+      await run("profile",{mapping:choices,evidence:JSON.parse(evidence.value)});
+    },""));
+}

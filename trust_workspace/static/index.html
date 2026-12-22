@@ -75,13 +75,22 @@
               <span class="field-label">Lĩnh vực đánh giá <span class="req">*</span></span>
               <select id="intakeDomain" required>
                 <option value="" selected disabled>Chọn một lĩnh vực</option>
+                <optgroup label="DTS 2.3">
+                  <option value="BL">Bán lẻ và thương mại điện tử</option>
+                  <option value="TC">Tài chính · nhận diện bảng</option>
+                  <option value="SX">Sản xuất · nhận diện bảng</option>
+                  <option value="VC">Logistics · nhận diện bảng</option>
+                  <option value="YT">Y tế · nhận diện bảng</option>
+                  <option value="GD">Giáo dục · nhận diện bảng</option>
+                </optgroup>
+                <optgroup label="Mô hình cũ 8.0">
                 <option value="healthcare">Y tế</option>
                 <option value="finance">Tài chính / ngân hàng</option>
                 <option value="public_data">Dữ liệu công</option>
                 <option value="research">Nghiên cứu</option>
                 <option value="commerce">Thương mại / bán lẻ</option>
                 <option value="iot">IoT / cảm biến</option>
-                <option value="other">Khác (mô tả thêm)</option>
+                <option value="other">Khác (mô tả thêm)</option></optgroup>
               </select>
             </label>
             <label class="field" id="intakeDomainDescriptionRow" hidden>
@@ -116,6 +125,7 @@
             </div>
           </details>
 
+          <label class="field">Chọn thư mục <input type="file" id="folderFiles" webkitdirectory multiple></label>
           <label class="drop" id="dropzone">
             <input id="files" type="file" multiple accept=".csv,.tsv,.parquet,.xlsx,.json,.jsonl,.zip" required>
             <div class="drop-content">
